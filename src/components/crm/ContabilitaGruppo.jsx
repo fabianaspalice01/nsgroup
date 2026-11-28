@@ -1,12 +1,17 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import CrmContabilita from './CrmContabilita';
+import { Orbita } from '../Login';
+import '../Login.css';
+import './ContabilitaGruppo.css';
 
-// Aziende del gruppo: ognuna ha la sua contabilità (collezioni crm_<id>_*); senza «pronta» è in preparazione
+// Aziende del gruppo: ognuna ha la sua contabilità (collezioni crm_<id>_*); senza «pronta» è in preparazione.
+// NS Group ha una contabilità a sé: aziende e preventivi dell'app non vi vengono copiati (functions/contabilita.js).
 const AZIENDE = [
-  { id: 'consulting', nome: 'NS Consulting', logo: '/logo-nsconsulting.jpeg', pronta: true },
-  { id: 'safety', nome: 'NS Safety', logo: '/logo-nssafety.jpeg', pronta: true },
-  { id: 'academy', nome: 'NS Academy', logo: '/logo-nsacademy.jpeg', pronta: true },
+  { id: 'nsgroup', nome: 'NS Group', descrizione: 'Servizi alle imprese', logo: '/logo-nsgroup.jpeg', pronta: true },
+  { id: 'consulting', nome: 'NS Consulting', descrizione: 'Ente formativo accreditato Regione Campania', logo: '/logo-nsconsulting.jpeg', pronta: true },
+  { id: 'safety', nome: 'NS Safety Solutions', descrizione: 'Ente paritetico provinciale formativo', logo: '/logo-nssafety.jpeg', pronta: true },
+  { id: 'academy', nome: 'NS Academy', descrizione: 'Ente formativo accreditato Regione Campania', logo: '/logo-nsacademy.jpeg', pronta: true },
 ];
 
 const ALTEZZA = 'calc(100vh - 200px)';
@@ -17,25 +22,50 @@ export default function ContabilitaGruppo({ utente }) {
 
   if (!scelta) {
     return (
-      <div>
-        <h2 className="ns-page-title" style={{ marginBottom: 6 }}>Contabilità</h2>
-        <p style={{ margin: '0 0 20px', color: 'var(--ink-muted)' }}>Scegli l'azienda di cui aprire la contabilità.</p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, maxWidth: 900 }}>
-          {AZIENDE.map((az) => (
-            <button
-              key={az.id}
-              type="button"
-              className="ns-card"
-              onClick={() => setScelta(az)}
-              title={az.pronta ? az.nome : `${az.nome} — in preparazione`}
-              style={{ padding: 20, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, background: '#fff' }}
-            >
-              <img src={az.logo} alt="" style={{ display: 'block', height: 64, maxWidth: '100%', objectFit: 'contain' }} />
-              <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink)' }}>{az.nome}</span>
-              {!az.pronta && <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>In preparazione</span>}
-            </button>
-          ))}
-        </div>
+      <div className="login contab-scelta">
+        <section className="login-brand">
+          <Orbita />
+          <img
+            className="login-logo"
+            src="/logo-nsgroup-completo-bianco.png"
+            alt="NS Group – Servizi alle imprese: NS Consulting, NS Safety Solutions e NS Academy"
+            width="1200"
+            height="583"
+          />
+          <p className="login-claim">Consulenza · Formazione · Igiene · Antincendio · Medicina del lavoro</p>
+        </section>
+
+        <main className="login-main">
+          <div className="contab-scelta__pannello">
+            <div className="contab-scelta__testa">
+              <span className="contab-scelta__occhiello">Area amministrazione</span>
+              <h1>Contabilità</h1>
+              <p>Scegli la società del gruppo da gestire. Ogni società ha la sua prima nota, i suoi clienti e i suoi documenti.</p>
+            </div>
+            <ul className="contab-scelta__elenco">
+              {AZIENDE.map((az, i) => (
+                <li key={az.id} style={{ '--i': i }}>
+                  <button
+                    type="button"
+                    className="contab-scelta__voce"
+                    onClick={() => setScelta(az)}
+                    title={az.pronta ? `Apri la contabilità di ${az.nome}` : `${az.nome} — in preparazione`}
+                  >
+                    <span className="contab-scelta__logo"><img src={az.logo} alt="" /></span>
+                    <span className="contab-scelta__testo">
+                      <strong>{az.nome}</strong>
+                      <small>{az.pronta ? az.descrizione : 'In preparazione'}</small>
+                    </span>
+                    <span className="contab-scelta__freccia" aria-hidden="true">
+                      <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="contab-scelta__nota">Puoi passare da una società all'altra anche dopo, dai loghi in alto.</p>
+          </div>
+        </main>
       </div>
     );
   }

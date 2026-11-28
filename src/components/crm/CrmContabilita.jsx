@@ -12,7 +12,7 @@ import { db, storage } from '../../firebase';
 const pulisci = (dati) => JSON.parse(JSON.stringify(dati));
 
 // Logo mostrato in cima alla barra laterale del CRM
-const LOGHI = { safety: '/logo-nssafety.jpeg', consulting: '/logo-nsconsulting.jpeg', academy: '/logo-nsacademy.jpeg' };
+const LOGHI = { safety: '/logo-nssafety.jpeg', consulting: '/logo-nsconsulting.jpeg', academy: '/logo-nsacademy.jpeg', nsgroup: '/logo-nsgroup.jpeg' };
 
 function creaArchivio(azienda, nomeAzienda, utente) {
   const prefisso = `crm_${azienda}_`;

@@ -12,8 +12,8 @@ const ICONE = {
 };
 const Svg = ({ nome }) => <svg viewBox="0 0 24 24" aria-hidden="true">{ICONE[nome]}</svg>;
 
-// Gli archi dell'orbita che nei loghi gira intorno a «NS»
-function Orbita() {
+// Gli archi dell'orbita che nei loghi gira intorno a «NS» (usata anche dalla scelta della contabilità)
+export function Orbita() {
   return (
     <svg className="login-orbit" viewBox="0 0 800 800" aria-hidden="true">
       <g className="login-ring login-ring--3">
