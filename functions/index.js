@@ -305,3 +305,6 @@ Object.assign(exports, require('./googleCalendar'));
 
 // ── ACCOUNT MANUTENTORE: vista ridotta delle aziende e interventi ───────────
 Object.assign(exports, require('./manutenzioni'));
+
+// ── GESTIONALE NS: pagina riservata agli amministratori ─────────────────────
+Object.assign(exports, require('./gestionale'));

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { ref, getBlob, uploadBytes } from 'firebase/storage';
+import { ref, uploadBytes } from 'firebase/storage';
+import { httpsCallable } from 'firebase/functions';
 import toast from 'react-hot-toast';
-import { storage } from '../firebase';
+import { storage, functions } from '../firebase';
 import Icona from './Icona';
 
 // Il gestionale NS è una pagina HTML autonoma (con i dati dei clienti al suo interno).
 // Sta su Firebase Storage in gestionale/, leggibile solo dagli amministratori (storage.rules),
 // e viene mostrata in un riquadro: non è mai tra i file pubblici del sito.
+// Si legge tramite la funzione scaricaGestionale (niente download diretto da Storage, quindi niente CORS).
 const PERCORSO = 'gestionale/NS_GESTIONALE.html';
 
 export default function PaginaGestionale() {
@@ -20,17 +22,17 @@ export default function PaginaGestionale() {
     let annullato = false;
     let urlCreato = null;
     setStato('caricamento');
-    getBlob(ref(storage, PERCORSO))
-      .then(blob => {
+    httpsCallable(functions, 'scaricaGestionale', { timeout: 120000 })()
+      .then(({ data }) => {
         if (annullato) return;
-        urlCreato = URL.createObjectURL(new Blob([blob], { type: 'text/html' }));
+        urlCreato = URL.createObjectURL(new Blob([data.html], { type: 'text/html' }));
         setUrl(urlCreato);
         setStato('pronto');
       })
       .catch(err => {
         if (annullato) return;
         console.error('Gestionale:', err);
-        setStato(err?.code === 'storage/object-not-found' ? 'assente' : 'errore');
+        setStato(err?.code === 'functions/not-found' ? 'assente' : 'errore');
       });
     return () => {
       annullato = true;
