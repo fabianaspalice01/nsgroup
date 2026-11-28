@@ -13,12 +13,14 @@ import { storage, db, auth } from '../firebase';
 import { collection, addDoc, updateDoc, doc } from 'firebase/firestore';
 import Icona from './Icona';
 import { useCalendariGoogle } from '../hooks/useCalendariGoogle';
+import VistaGoogleCalendar from './VistaGoogleCalendar';
 
 function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, onDeleteAppuntamento, canDelete = true, userRole = 'admin', userData, listino = {}, serviziExtra = [], tuttiIServizi = [], checklistVoci = [] }) {
     const [mostraModale, setMostraModale] = useState(false);
     const [appuntamentoInModifica, setAppuntamentoInModifica] = useState(null);
     const [filtroStato, setFiltroStato] = useState('tutti');
-    const [vistaCorrente, setVistaCorrente] = useState('lista'); // 'lista' | 'calendario'
+    // l'amministratore entra direttamente nel suo Google Calendar; gli altri nella lista
+    const [vistaCorrente, setVistaCorrente] = useState(userRole === 'admin' ? 'google' : 'lista'); // 'google' | 'lista' | 'calendario'
     const [mostraModaleDrop, setMostraModaleDrop] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [dropCtx, setDropCtx] = useState(null);
@@ -38,7 +40,7 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
         const handler = () => {
             const mobile = window.innerWidth < 768;
             setIsMobile(mobile);
-            if (mobile) setVistaCorrente('lista');
+            if (mobile) setVistaCorrente((v) => (v === 'calendario' ? 'lista' : v));
         };
         window.addEventListener('resize', handler);
         return () => window.removeEventListener('resize', handler);
@@ -762,6 +764,16 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                     </div>
 
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        {userRole === 'admin' && (
+                            <button onClick={() => setVistaCorrente('google')} style={{ padding: isMobile ? '9px 12px' : '10px 14px', borderRadius: 8, border: vistaCorrente === 'google' ? 'none' : '1.5px solid var(--line)', background: vistaCorrente === 'google' ? 'var(--navy-900)' : '#fff', color: vistaCorrente === 'google' ? '#fff' : 'var(--ink-muted)', cursor: 'pointer', fontSize: isMobile ? 13 : 14, fontWeight: 700 }}>
+                                <Icona nome="agenda" testo />Google
+                            </button>
+                        )}
+                        {isMobile && userRole === 'admin' && vistaCorrente === 'google' && (
+                            <button onClick={() => setVistaCorrente('lista')} style={{ padding: '9px 12px', borderRadius: 8, border: '1.5px solid var(--line)', background: '#fff', color: 'var(--ink-muted)', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+                                <Icona nome="elenco" testo />Lista
+                            </button>
+                        )}
                         {!isMobile && (
                             <>
                                 <button onClick={() => setVistaCorrente('lista')} style={{ padding: '10px 14px', borderRadius: 8, border: vistaCorrente === 'lista' ? 'none' : '1.5px solid var(--line)', background: vistaCorrente === 'lista' ? 'var(--navy-900)' : '#fff', color: vistaCorrente === 'lista' ? '#fff' : 'var(--ink-muted)', cursor: 'pointer', fontWeight: 700 }}>
@@ -778,7 +790,7 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                                 title="Collega l'agenda a Google Calendar e importa lo storico"
                                 style={{ padding: isMobile ? '9px 12px' : '10px 14px', borderRadius: 8, border: '1.5px solid var(--line)', background: '#fff', color: 'var(--primary-ink)', cursor: 'pointer', fontSize: isMobile ? 13 : 14, fontWeight: 700 }}
                             >
-                                {isMobile ? 'Google' : 'Google Calendar'}
+                                <Icona nome="impostazioni" testo />{isMobile ? '' : 'Collega calendari'}
                             </button>
                         )}
                         <button
@@ -797,6 +809,7 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                 </div>
             </div>
 
+            {vistaCorrente !== 'google' && (<>
             {/* Filtri */}
             <div style={{ display: 'flex', gap: 8, marginBottom: 14, overflowX: isMobile ? 'auto' : 'visible', flexWrap: isMobile ? 'nowrap' : 'wrap', paddingBottom: isMobile ? 2 : 0 }}>
                 {filtri.map((f) => (
@@ -864,7 +877,11 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                 )}
             </div>
 
-            {vistaCorrente === 'calendario' ? (
+            </>)}
+
+            {vistaCorrente === 'google' ? (
+                <VistaGoogleCalendar calendari={calendari} isMobile={isMobile} onCollega={userRole === 'admin' ? () => setMostraGoogle(true) : undefined} />
+            ) : vistaCorrente === 'calendario' ? (
                 <div style={{ background: 'white', borderRadius: 12, padding: isMobile ? 4 : 12, overflowX: 'auto' }}>
                     <FullCalendar
                         plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
