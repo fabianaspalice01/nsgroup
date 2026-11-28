@@ -12,12 +12,41 @@ const AZIENDE = [
 const ALTEZZA = 'calc(100vh - 200px)';
 
 export default function ContabilitaGruppo({ utente }) {
-  const [scelta, setScelta] = useState(AZIENDE[0]);
+  // Nessuna azienda aperta all'ingresso: prima si sceglie quale contabilità vedere
+  const [scelta, setScelta] = useState(null);
+
+  if (!scelta) {
+    return (
+      <div>
+        <h2 className="ns-page-title" style={{ marginBottom: 6 }}>Contabilità</h2>
+        <p style={{ margin: '0 0 20px', color: 'var(--ink-muted)' }}>Scegli l'azienda di cui aprire la contabilità.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, maxWidth: 900 }}>
+          {AZIENDE.map((az) => (
+            <button
+              key={az.id}
+              type="button"
+              className="ns-card"
+              onClick={() => setScelta(az)}
+              title={az.pronta ? az.nome : `${az.nome} — in preparazione`}
+              style={{ padding: 20, cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, background: '#fff' }}
+            >
+              <img src={az.logo} alt="" style={{ display: 'block', height: 64, maxWidth: '100%', objectFit: 'contain' }} />
+              <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--ink)' }}>{az.nome}</span>
+              {!az.pronta && <span style={{ fontSize: 12, color: 'var(--ink-muted)' }}>In preparazione</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-        <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>Contabilità {scelta.nome}</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button type="button" className="ns-btn ns-btn--ghost ns-btn--sm" onClick={() => setScelta(null)}>← Cambia azienda</button>
+          <h2 style={{ margin: 0, fontSize: 18, color: 'var(--ink)' }}>Contabilità {scelta.nome}</h2>
+        </div>
         <div role="tablist" aria-label="Azienda" style={{ display: 'flex', gap: 8 }}>
           {AZIENDE.map((az) => {
             const attiva = az.id === scelta.id;

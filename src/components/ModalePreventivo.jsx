@@ -62,6 +62,48 @@ const fileToJpegBytes = (file, maxDim = 1600, quality = 0.75) => new Promise((re
     img.src = url;
 });
 
+const isFilePdf = (file) => file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+
+// Aggiunge un file in coda a un PDF: le pagine se è un PDF, altrimenti la foto
+// centrata su una pagina A4.
+async function aggiungiFileAlPdf(pdfDoc, file, maxDim, quality) {
+    if (isFilePdf(file)) {
+        const src = await PDFDocument.load(await file.arrayBuffer());
+        const pagine = await pdfDoc.copyPages(src, src.getPageIndices());
+        pagine.forEach(p => pdfDoc.addPage(p));
+        return;
+    }
+    // Sempre ridisegnata come JPEG: normalizza formati non affidabili (HEIC, MIME mancante)
+    // e riduce il peso delle foto scattate da mobile prima di incorporarle nel PDF.
+    const img = await pdfDoc.embedJpg(await fileToJpegBytes(file, maxDim, quality));
+    const [pw, ph] = [595, 842];
+    const margin = 20;
+    const scale = Math.min((pw - margin * 2) / img.width, (ph - margin * 2) / img.height, 1);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    const page = pdfDoc.addPage([pw, ph]);
+    page.drawImage(img, { x: (pw - w) / 2, y: (ph - h) / 2, width: w, height: h });
+}
+
+// Anteprima di una pagina del preventivo cartaceo (foto o PDF)
+function AnteprimaPagina({ foto, numero, onRimuovi }) {
+    const [errore, setErrore] = useState(false);
+    return (
+        <div style={{ position: 'relative', border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden', background: 'var(--surface-2)' }}>
+            <div style={{ aspectRatio: '3 / 4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                {foto.url && !errore
+                    ? <img src={foto.url} alt={`Pagina ${numero}`} onError={() => setErrore(true)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    : <span style={{ fontSize: 12, color: 'var(--ink-muted)', padding: 8, textAlign: 'center', wordBreak: 'break-word' }}><Icona nome="documento" testo />{foto.file.name}</span>}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 8px', background: 'white', borderTop: '1px solid var(--line)' }}>
+                <span style={{ fontSize: 12, fontWeight: 600 }}>Pagina {numero}</span>
+                <button type="button" onClick={onRimuovi} aria-label={`Rimuovi pagina ${numero}`}
+                    style={{ fontSize: 11, padding: '2px 7px', background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid #fecaca', borderRadius: 4, cursor: 'pointer' }}>✕</button>
+            </div>
+        </div>
+    );
+}
+
 const validaPartitaIva = (piva) => {
     const p = piva.replace(/\s/g, '');
     if (!/^\d{11}$/.test(p)) return false;
@@ -109,6 +151,38 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
     const [ricercaAzienda, setRicercaAzienda] = useState('');
     const tipoDocumento = 'preventivo';
     const [documentiDaAggiungere, setDocumentiDaAggiungere] = useState([]);
+
+    // Preventivo cartaceo: compilato e firmato su carta, caricato come foto delle pagine
+    const cartaceoSalvato = preventivoInModifica?.cartaceo ? preventivoInModifica.servizi?.[0] : null;
+    const [cartaceo, setCartaceo] = useState(isEdit ? !!preventivoInModifica?.cartaceo : !!bozzaIniziale?.cartaceo);
+    const [fotoCartaceo, setFotoCartaceo] = useState([]); // [{ id, file, url }]
+    const [imponibileCartaceo, setImponibileCartaceo] = useState(
+        bozzaIniziale?.imponibileCartaceo ?? (cartaceoSalvato ? String(cartaceoSalvato.prezzoUnitario || '') : '')
+    );
+    const [descrizioneCartaceo, setDescrizioneCartaceo] = useState(
+        bozzaIniziale?.descrizioneCartaceo ?? (cartaceoSalvato?.descrizione && cartaceoSalvato.descrizione !== 'Preventivo cartaceo' ? cartaceoSalvato.descrizione : '')
+    );
+    const [salvando, setSalvando] = useState(false);
+    const urlAnteprime = useRef(new Set());
+    const ultimoStep = cartaceo ? 2 : 5;
+
+    useEffect(() => {
+        const urls = urlAnteprime.current;
+        return () => { urls.forEach(u => URL.revokeObjectURL(u)); urls.clear(); };
+    }, []);
+
+    const aggiungiFotoCartaceo = (file) => {
+        const url = isFilePdf(file) ? null : URL.createObjectURL(file);
+        if (url) urlAnteprime.current.add(url);
+        setFotoCartaceo(prev => [...prev, { id: crypto.randomUUID(), file, url }]);
+    };
+    const rimuoviFotoCartaceo = (id) => {
+        setFotoCartaceo(prev => {
+            const foto = prev.find(f => f.id === id);
+            if (foto?.url) { URL.revokeObjectURL(foto.url); urlAnteprime.current.delete(foto.url); }
+            return prev.filter(f => f.id !== id);
+        });
+    };
 
     const listaBase = tuttiIServizi.length > 0
         ? tuttiIServizi
@@ -219,11 +293,13 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
             })
         };
         try {
-            localStorage.setItem(bozzaKey, JSON.stringify({ form: formSenzaFile, step, tipoCliente, aggiornataIl: Date.now() }));
+            localStorage.setItem(bozzaKey, JSON.stringify({
+                form: formSenzaFile, step, tipoCliente, cartaceo, imponibileCartaceo, descrizioneCartaceo, aggiornataIl: Date.now()
+            }));
         } catch (err) {
             console.warn('Impossibile salvare la bozza del preventivo:', err);
         }
-    }, [bozzaKey, form, isEdit, step, tipoCliente]);
+    }, [bozzaKey, form, isEdit, step, tipoCliente, cartaceo, imponibileCartaceo, descrizioneCartaceo]);
 
     useEffect(() => {
         const chiudi = (e) => {
@@ -442,6 +518,82 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
             firmaCliente: sigCanvasCliente.current.toDataURL('image/png'),
             firmaConsulente: sigCanvasConsulente.current.toDataURL('image/png')
         };
+    };
+
+    const nomeClienteCorrente = () => (tipoCliente === 'registrato'
+        ? aziende.find(a => a.id === form.aziendaId)?.nome
+        : form.nuovoCliente.nome) || '';
+
+    // Per il cartaceo i dati completi sono sul foglio: per il cliente nuovo basta la ragione sociale.
+    const validaDatiCartaceo = () => {
+        if (!form.societa) { toast.error('Indica a quale società si riferisce il preventivo!'); return false; }
+        if (tipoCliente === 'registrato' && !form.aziendaId) { toast.error("Seleziona un'azienda!"); return false; }
+        if (tipoCliente === 'nuovo' && !form.nuovoCliente.nome.trim()) { toast.error('Inserisci la ragione sociale!'); return false; }
+        if (tipoCliente === 'nuovo' && form.nuovoCliente.piva.trim() && !validaPartitaIva(form.nuovoCliente.piva)) {
+            toast.error('P.IVA / Codice Fiscale non valido! Correggilo o lascialo vuoto.'); return false;
+        }
+        return true;
+    };
+
+    const salvaCartaceo = async () => {
+        if (!validaDatiCartaceo()) { setStep(1); return; }
+        const pdfEsistente = isEdit ? preventivoInModifica?.pdfUrl : null;
+        if (fotoCartaceo.length === 0 && !pdfEsistente) { toast.error('Scatta o carica almeno una foto del preventivo cartaceo!'); return; }
+        const imponibile = parseFloat(String(imponibileCartaceo).replace(',', '.'));
+        if (!(imponibile > 0)) { toast.error("Inserisci l'importo imponibile scritto sul preventivo!"); return; }
+
+        let pdfBlob;
+        if (fotoCartaceo.length > 0) {
+            const pdfDoc = await PDFDocument.create();
+            for (const { file } of fotoCartaceo) {
+                try {
+                    // Risoluzione più alta del solito: la scrittura a mano deve restare leggibile
+                    await aggiungiFileAlPdf(pdfDoc, file, 2200, 0.82);
+                } catch (err) {
+                    console.error('Errore pagina preventivo cartaceo:', err);
+                    toast.error(`"${file.name}" non è stato aggiunto: formato non supportato. Riprova con un'altra foto.`);
+                    return;
+                }
+            }
+            pdfBlob = new Blob([await pdfDoc.save()], { type: 'application/pdf' });
+        } else {
+            // Modifica senza nuove foto: si tiene il PDF già caricato
+            try {
+                const res = await fetch(pdfEsistente);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                pdfBlob = await res.blob();
+            } catch (err) {
+                console.error('Errore lettura PDF cartaceo esistente:', err);
+                toast.error('Non riesco a recuperare il PDF attuale: ricarica le foto del preventivo.');
+                return;
+            }
+        }
+
+        const nomeCliente = nomeClienteCorrente();
+        const fileName = `Preventivo_cartaceo_${nomeCliente.replace(/[^a-z0-9]/gi, '_')}_${form.data}.pdf`;
+        const servizi = [{
+            id: 1, descrizione: descrizioneCartaceo.trim() || 'Preventivo cartaceo',
+            quantita: '1', prezzoUnitario: String(imponibile), custom: true, dipendenti: []
+        }];
+        await onSave({
+            ...form, servizi, sconto: '', rate: [], checklistSopralluogo: {},
+            firmaCliente: null, firmaConsulente: null, cartaceo: true,
+            tipoCliente, tipoDocumento, nomeCliente, totale: Math.round(imponibile * 1.22 * 100) / 100,
+            pdfBlob, fileName, documentiDaAggiungere: [], docIdentitaCliente: [],
+            isEdit, preventivoId: preventivoInModifica?.id
+        });
+        if (!isEdit) localStorage.removeItem(bozzaKey);
+        onClose();
+    };
+
+    const conferma = async () => {
+        if (salvando) return;
+        setSalvando(true);
+        try {
+            await (cartaceo ? salvaCartaceo() : handleSubmit());
+        } finally {
+            setSalvando(false);
+        }
     };
 
     const handleSubmit = async () => {
@@ -727,25 +879,7 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
 
                 for (const documento of docIdentitaCliente) {
                     try {
-                        if (documento.type === 'application/pdf') {
-                            const docBytes = await documento.arrayBuffer();
-                            const docPdf = await PDFDocument.load(docBytes);
-                            const copied = await mainPdf.copyPages(docPdf, docPdf.getPageIndices());
-                            copied.forEach(p => mainPdf.addPage(p));
-                        } else {
-                            // Sempre ridisegnata come JPEG: normalizza formati non affidabili (HEIC, MIME mancante)
-                            // e riduce il peso delle foto scattate da mobile prima di incorporarle nel PDF.
-                            const jpegBytes = await fileToJpegBytes(documento);
-                            const img = await mainPdf.embedJpg(jpegBytes);
-                            const margin = 20;
-                            const maxW = 595 - margin * 2;
-                            const maxH = 842 - margin * 2;
-                            const scale = Math.min(maxW / img.width, maxH / img.height, 1);
-                            const w = img.width * scale;
-                            const h = img.height * scale;
-                            const page = mainPdf.addPage([595, 842]);
-                            page.drawImage(img, { x: (595 - w) / 2, y: (842 - h) / 2, width: w, height: h });
-                        }
+                        await aggiungiFileAlPdf(mainPdf, documento);
                     } catch (fileErr) {
                         console.error('Errore allegato singolo nel PDF:', fileErr);
                         toast.error(`"${documento.name}" non allegato al PDF (formato non supportato)`);
@@ -783,13 +917,16 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                         <h2 style={{ margin: 0, fontSize: isMobile ? 16 : 18 }}>{isEdit ? 'Modifica Preventivo' : 'Nuovo Preventivo'}</h2>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
-                        {[
+                        {(cartaceo ? [
+                            { n: 1, label: '1. Dati' },
+                            { n: 2, label: '2. Foto del cartaceo' },
+                        ] : [
                             { n: 1, label: '1. Dati' },
                             { n: 2, label: '2. Servizi' },
                             { n: 3, label: '3. Pagamento' },
                             { n: 4, label: '4. Documenti' },
                             { n: 5, label: '5. Firma' },
-                        ].map(({ n, label }) => (
+                        ]).map(({ n, label }) => (
                             <div key={n} style={{
                                 flex: 1, padding: '7px 4px', background: step >= n ? 'var(--primary)' : 'var(--surface-2)',
                                 color: step >= n ? 'white' : 'var(--ink-muted)', borderRadius: 7, fontSize: 12, fontWeight: 600, textAlign: 'center'
@@ -804,6 +941,33 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                     {/* STEP 1: Dati */}
                     {step === 1 && (
                         <div>
+                            {/* Modalità: compilato in app oppure foto del preventivo cartaceo */}
+                            {!isEdit ? (
+                                <div style={{ marginBottom: 16 }}>
+                                    <label style={{ display: 'block', marginBottom: 8, fontWeight: 'bold', fontSize: 14 }}>Come vuoi inserire il preventivo?</label>
+                                    <div style={{ display: 'flex', gap: 10 }}>
+                                        {[
+                                            { v: false, label: 'Compila in app', icona: 'modifica', nota: 'Servizi, pagamento e firme sul telefono' },
+                                            { v: true, label: 'Foto del cartaceo', icona: 'foto', nota: 'Fotografa il preventivo già firmato' },
+                                        ].map(({ v, label, icona, nota }) => (
+                                            <button key={label} type="button" onClick={() => setCartaceo(v)} aria-pressed={cartaceo === v} style={{
+                                                flex: 1, padding: 10, borderRadius: 8, cursor: 'pointer', textAlign: 'center',
+                                                border: cartaceo === v ? '2px solid var(--primary)' : '1px solid var(--line)',
+                                                background: cartaceo === v ? 'var(--primary-soft)' : 'white',
+                                                color: cartaceo === v ? 'var(--primary)' : 'var(--ink-muted)'
+                                            }}>
+                                                <div style={{ fontSize: 14, fontWeight: 600 }}><Icona nome={icona} testo />{label}</div>
+                                                <div style={{ fontSize: 11, marginTop: 3, fontWeight: 400 }}>{nota}</div>
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            ) : cartaceo && (
+                                <div style={{ marginBottom: 16, padding: 12, background: 'var(--primary-soft)', borderRadius: 8, border: '1px solid #c3cde3', fontSize: 13, color: 'var(--primary)' }}>
+                                    <Icona nome="foto" testo />Preventivo cartaceo: puoi correggere i dati e l'importo, o sostituire le foto.
+                                </div>
+                            )}
+
                             <SelettoreSocieta
                                 value={form.societa}
                                 onChange={v => handleChange('societa', v)}
@@ -881,6 +1045,11 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                             {tipoCliente === 'nuovo' && (
                                 <div style={{ marginBottom: 16, padding: 14, background: 'var(--surface-2)', borderRadius: 8, border: '1px solid var(--line)' }}>
                                     <h4 style={{ margin: '0 0 12px', fontSize: 14 }}>Dati Nuovo Cliente</h4>
+                                    {cartaceo && (
+                                        <p style={{ margin: '-6px 0 12px', fontSize: 12, color: 'var(--ink-muted)' }}>
+                                            Con il preventivo cartaceo è obbligatoria solo la ragione sociale: gli altri dati puoi completarli dopo nella scheda dell'azienda.
+                                        </p>
+                                    )}
                                     <div style={{ marginBottom: 10 }}>
                                         <label style={{ display: 'block', marginBottom: 4, fontSize: 13, fontWeight: 600 }}>Ragione Sociale *</label>
                                         <input type="text" value={form.nuovoCliente.nome} onChange={e => handleNuovoClienteChange('nome', e.target.value)}
@@ -993,7 +1162,7 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                             </div>
 
                             {/* Controlli Sopralluogo */}
-                            <div style={{ marginTop: 16, padding: 14, background: 'var(--success-soft)', borderRadius: 8, border: '1px solid #86efac' }}>
+                            {!cartaceo && <div style={{ marginTop: 16, padding: 14, background: 'var(--success-soft)', borderRadius: 8, border: '1px solid #86efac' }}>
                                 <h4 style={{ margin: '0 0 12px', fontSize: 14, color: 'var(--success)' }}><Icona nome="cerca" testo />Controlli Sopralluogo</h4>
                                 <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 8 }}>
                                     {(checklistVoci.length > 0 ? checklistVoci : DEFAULT_CHECKLIST).map(label => (
@@ -1011,12 +1180,73 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                                         </label>
                                     ))}
                                 </div>
-                            </div>
+                            </div>}
                         </div>
                     )}
 
+                    {/* STEP 2 (cartaceo): foto e importo */}
+                    {step === 2 && cartaceo && (() => {
+                        const imp = parseFloat(String(imponibileCartaceo).replace(',', '.')) || 0;
+                        return (
+                            <div>
+                                <h3 style={{ marginBottom: 4, fontSize: 16 }}><Icona nome="foto" testo />Foto del preventivo cartaceo</h3>
+                                <p style={{ marginBottom: 12, fontSize: 13, color: 'var(--ink-muted)' }}>
+                                    Scatta una foto per ogni pagina del preventivo firmato, nell'ordine giusto. Tieni il foglio in piano e ben illuminato: le foto diventano il PDF del preventivo.
+                                </p>
+
+                                {fotoCartaceo.length > 0 && (
+                                    <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? 100 : 130}px, 1fr))`, gap: 10, marginBottom: 10 }}>
+                                        {fotoCartaceo.map((foto, i) => (
+                                            <AnteprimaPagina key={foto.id} foto={foto} numero={i + 1} onRimuovi={() => rimuoviFotoCartaceo(foto.id)} />
+                                        ))}
+                                    </div>
+                                )}
+                                {isEdit && fotoCartaceo.length === 0 && preventivoInModifica?.pdfUrl && (
+                                    <div style={{ marginBottom: 10, padding: 10, background: 'var(--surface-2)', borderRadius: 8, border: '1px solid var(--line)', fontSize: 13 }}>
+                                        Se non aggiungi nuove foto resta il PDF attuale.{' '}
+                                        <a href={preventivoInModifica.pdfUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>Apri il PDF</a>
+                                    </div>
+                                )}
+                                <DropZone multiple accept="image/*,.pdf"
+                                    label={fotoCartaceo.length ? 'Aggiungi un\'altra pagina' : 'Carica foto o PDF del preventivo'}
+                                    onFile={aggiungiFotoCartaceo} />
+
+                                <div style={{ marginTop: 18, padding: 14, background: 'var(--surface-2)', borderRadius: 8, border: '1px solid var(--line)' }}>
+                                    <label htmlFor="imponibile-cartaceo" style={{ display: 'block', marginBottom: 5, fontWeight: 600, fontSize: 14 }}>Imponibile (IVA esclusa) *</label>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                        <span style={{ color: 'var(--ink-muted)', fontWeight: 600 }}>€</span>
+                                        <input id="imponibile-cartaceo" type="number" inputMode="decimal" min="0" step="0.01"
+                                            value={imponibileCartaceo} onChange={e => setImponibileCartaceo(e.target.value)}
+                                            placeholder="0.00"
+                                            style={{ flex: 1, padding: 10, border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-sm)', fontSize: 16 }} />
+                                    </div>
+                                    <div style={{ marginTop: 10, fontSize: 13 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                                            <span style={{ color: 'var(--ink-muted)' }}>IVA (22%)</span>
+                                            <span style={{ fontWeight: 600 }}>+ € {(imp * 0.22).toFixed(2)}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--line)' }}>
+                                            <span style={{ fontWeight: 700 }}>Totale ivato</span>
+                                            <span style={{ fontWeight: 700, color: 'var(--primary-hover)' }}>€ {(imp * 1.22).toFixed(2)}</span>
+                                        </div>
+                                    </div>
+
+                                    <label htmlFor="servizi-cartaceo" style={{ display: 'block', margin: '14px 0 5px', fontWeight: 600, fontSize: 14 }}>Servizi (facoltativo)</label>
+                                    <input id="servizi-cartaceo" type="text" value={descrizioneCartaceo} onChange={e => setDescrizioneCartaceo(e.target.value)}
+                                        placeholder="Es. DVR, RSPP, formazione antincendio"
+                                        style={{ width: '100%', padding: 10, border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-sm)', fontSize: 16, boxSizing: 'border-box' }} />
+
+                                    <label htmlFor="nota-cartaceo" style={{ display: 'block', margin: '14px 0 5px', fontWeight: 600, fontSize: 14 }}>Nota</label>
+                                    <textarea id="nota-cartaceo" value={form.nota} onChange={e => handleChange('nota', e.target.value)}
+                                        rows="2" placeholder="Note aggiuntive..."
+                                        style={{ width: '100%', padding: 10, border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-sm)', fontSize: 16, fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }} />
+                                </div>
+                            </div>
+                        );
+                    })()}
+
                     {/* STEP 2: Servizi */}
-                    {step === 2 && (
+                    {step === 2 && !cartaceo && (
                         <div>
                             <h3 style={{ marginBottom: 4, fontSize: 16 }}><Icona nome="valigetta" testo />Servizi</h3>
                             <p style={{ marginBottom: 12, fontSize: 13, color: 'var(--ink-muted)' }}>Inserisci quantità e prezzo unitario per ogni servizio da includere nel preventivo.</p>
@@ -1435,8 +1665,9 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                                 ← Indietro
                             </button>
                         )}
-                        {step < 5 ? (
+                        {step < ultimoStep ? (
                             <button onClick={() => {
+                                if (step === 1 && cartaceo && !validaDatiCartaceo()) return;
                                 if (step === 1 && !form.societa) { toast.error('Indica a quale società si riferisce il preventivo!'); return; }
                                 if (step === 2 && !validaServizi()) return;
                                 setStep(step + 1);
@@ -1444,8 +1675,8 @@ function ModalePreventivo({ onClose, onSave, aziende, appuntamento, userData, pr
                                 Avanti →
                             </button>
                         ) : (
-                            <button onClick={handleSubmit} style={{ padding: '10px 20px', border: 'none', borderRadius: 8, background: 'var(--success)', color: 'white', cursor: 'pointer', fontSize: 14, fontWeight: 700 }}>
-                                ✓ Genera PDF e Salva
+                            <button onClick={conferma} disabled={salvando} style={{ padding: '10px 20px', border: 'none', borderRadius: 8, background: 'var(--success)', color: 'white', cursor: salvando ? 'wait' : 'pointer', opacity: salvando ? 0.7 : 1, fontSize: 14, fontWeight: 700 }}>
+                                {salvando ? 'Salvataggio…' : (cartaceo ? '✓ Salva preventivo' : '✓ Genera PDF e Salva')}
                             </button>
                         )}
                     </div>

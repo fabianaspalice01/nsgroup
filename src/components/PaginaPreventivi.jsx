@@ -48,7 +48,14 @@ function CardPreventivo({ prev, contratto, onContratto, onDettaglio, onPagamento
 
   return (
     <div style={{ padding: 14, border: '1px solid var(--line)', borderRadius: 10, background: '#fff' }}>
-      <div style={{ fontWeight: 700, fontSize: 14 }}>{prev.nomeCliente || 'Cliente sconosciuto'}</div>
+      <div style={{ fontWeight: 700, fontSize: 14 }}>
+        {prev.nomeCliente || 'Cliente sconosciuto'}
+        {prev.cartaceo && (
+          <span style={{ marginLeft: 6, padding: '1px 6px', fontSize: 10, fontWeight: 700, color: 'var(--primary)', background: 'var(--primary-soft)', border: '1px solid #c3cde3', borderRadius: 4, verticalAlign: 'middle' }}>
+            <Icona nome="foto" testo />Cartaceo
+          </span>
+        )}
+      </div>
       <div style={{ fontSize: 12, color: 'var(--ink-muted)', marginTop: 2 }}><Icona nome="agenda" testo />{new Date(prev.dataCreazione).toLocaleDateString()}</div>
       <div style={{ fontSize: 12, marginTop: 4 }}><Icona nome="listino" testo />Totale: <strong>€ {(prev.totale || 0).toFixed(2)}</strong></div>
       {pagato > 0 && <div style={{ fontSize: 12, color: 'var(--success)' }}><Icona nome="check" testo />Pagato: € {pagato.toFixed(2)}</div>}
