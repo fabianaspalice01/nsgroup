@@ -42,6 +42,7 @@ import ModaleContratto from './components/contratto/ModaleContratto';
 import Icona from './components/Icona';
 import PaginaManutenzioni from './components/PaginaManutenzioni';
 import PaginaGestionale from './components/PaginaGestionale';
+import PaginaArchivioDropbox from './components/PaginaArchivioDropbox';
 import { useVistaManutenzioni } from './hooks/useVistaManutenzioni';
 
 // Portale esterno mostrato all'account azienda (link provvisorio, da sostituire con quello vero)
@@ -840,7 +841,10 @@ function App({ session }) {
     { id: 'dashboard', label: 'Home', icona: 'home' },
     { id: 'agenda', label: 'Agenda', icona: 'agenda' },
     { id: 'planning', label: 'Planning', icona: 'planning' },
-    ...(userData.ruolo === 'admin' ? [{ id: 'gestionale', label: 'Gestionale', icona: 'gestionale' }] : []),
+    ...(userData.ruolo === 'admin' ? [
+      { id: 'gestionale', label: 'Gestionale', icona: 'gestionale' },
+      { id: 'dropbox', label: 'Archivio Dropbox', icona: 'archivio' },
+    ] : []),
     { id: 'utenti', label: 'Utenti', icona: 'utenti' },
     { id: 'preventivi', label: 'Preventivi', icona: 'preventivi' },
     ...(userData.ruolo === 'admin' ? [{ id: 'contabilita', label: 'Contabilità', icona: 'contabilita' }] : []),
@@ -963,6 +967,10 @@ function App({ session }) {
 
             {userData.ruolo === 'admin' && vistaCorrente === 'gestionale' && (
               <PaginaGestionale />
+            )}
+
+            {userData.ruolo === 'admin' && vistaCorrente === 'dropbox' && (
+              <PaginaArchivioDropbox utente={userData.nome} />
             )}
 
             {vistaCorrente === 'utenti' && (

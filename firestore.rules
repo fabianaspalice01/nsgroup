@@ -41,7 +41,12 @@ service cloud.firestore {
     match /{coll}/{rest=**} {
       allow read, write: if request.auth != null && !isAzienda() && !isManutentore()
         && !coll.matches('crm_.*') && coll != 'admins' && coll != 'accessi_azienda'
-        && coll != 'manutentori' && coll != 'vista_manutenzioni';
+        && coll != 'manutentori' && coll != 'vista_manutenzioni' && coll != 'dropbox_admin';
+    }
+
+    // Collegamento all'Archivio Dropbox (App key e refresh token): solo amministratori.
+    match /dropbox_admin/{doc} {
+      allow read, write: if isAdmin();
     }
 
     // Contabilità (CRM): solo amministratori.

@@ -1,0 +1,57 @@
+.dbx { position: relative; display: flex; flex-direction: column; gap: var(--space-4); margin-bottom: var(--space-6); }
+.dbx-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.dbx-account { display: flex; align-items: center; gap: var(--space-2); font-size: 13px; }
+.dbx-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.dbx-cerca { display: flex; gap: var(--space-2); flex: 1 1 280px; max-width: 520px; }
+.dbx-cerca .ns-input { flex: 1; min-width: 0; }
+.dbx-azioni { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+.dbx-briciole { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 14px; }
+.dbx-briciole > span { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-muted); }
+.dbx-briciole button { padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--primary-ink, var(--primary)); font: inherit; font-weight: 600; cursor: pointer; }
+.dbx-briciole button:hover { background: var(--surface-2); }
+.dbx-briciole .dbx-ricarica { margin-left: auto; color: var(--ink-muted); }
+
+.dbx-lista { overflow: hidden; }
+.dbx-info { padding: 10px var(--space-5); border-bottom: 1px solid var(--line); background: var(--surface-2); font-size: 13px; color: var(--ink-muted); }
+.dbx-info button { padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 600; cursor: pointer; }
+.dbx-vuoto { padding: 40px var(--space-5); text-align: center; color: var(--ink-muted); }
+.dbx-riga { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: 8px var(--space-5); border-bottom: 1px solid var(--line); }
+.dbx-riga:last-child { border-bottom: 0; }
+.dbx-riga:hover { background: var(--surface-2); }
+.dbx-riga__nome { display: flex; align-items: center; gap: 6px; flex: 1 1 260px; min-width: 0; padding: 4px 0; border: 0; background: none; color: var(--ink); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.dbx-riga__nome span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbx-riga__nome small { flex-shrink: 0; font-weight: 400; }
+.dbx-riga__nome:hover span { text-decoration: underline; }
+.dbx-riga__meta { font-size: 12px; color: var(--ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dbx-riga__azioni { display: flex; gap: 2px; margin-left: auto; }
+
+.dbx-caricamenti { margin: 0; padding: var(--space-3) var(--space-5); list-style: none; font-size: 13px; }
+.dbx-caricamenti li { display: flex; align-items: center; gap: var(--space-3); padding: 3px 0; }
+.dbx-caricamenti__nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbx-caricamenti progress { width: 160px; }
+.dbx-errore { color: var(--danger); }
+.dbx-errore button { border: 0; background: none; color: inherit; cursor: pointer; }
+
+.dbx--trascina .dbx-lista { outline: 2px dashed var(--primary); outline-offset: 4px; }
+.dbx-rilascia { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 50; padding: 12px 20px; border-radius: var(--radius-md); background: var(--primary); color: var(--on-primary, #fff); font-weight: 600; box-shadow: var(--shadow-pop); pointer-events: none; }
+
+.dbx-setup { max-width: 760px; padding: var(--space-5) var(--space-6); }
+.dbx-setup h3 { margin: 0 0 4px; }
+.dbx-setup ol { margin: var(--space-4) 0 0; padding-left: 20px; line-height: 1.6; }
+.dbx-setup li + li { margin-top: var(--space-3); }
+.dbx-setup code { padding: 1px 5px; border-radius: 4px; background: var(--surface-2); font-size: 12px; }
+.dbx-copia { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: 6px; }
+.dbx-copia code { padding: 8px 10px; word-break: break-all; }
+.dbx-copia .ns-input { flex: 1 1 220px; }
+.dbx-nota { display: block; margin-top: 4px; font-size: 12px; }
+
+.dbx-overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; background: var(--overlay); }
+.dbx-finestra { display: flex; flex-direction: column; gap: var(--space-3); width: 90%; max-width: 440px; padding: 24px 28px; border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-pop); }
+.dbx-finestra h3 { margin: 0; }
+.dbx-finestra .ns-label { display: flex; flex-direction: column; gap: 6px; }
+.dbx-finestra__azioni { display: flex; justify-content: flex-end; gap: var(--space-2); }
+
+@media (max-width: 768px) {
+  .dbx-riga__meta { flex-basis: 100%; order: 3; }
+}

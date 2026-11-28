@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Collegamento Dropbox</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: system-ui, "Segoe UI", Arial, sans-serif; background: #eef1f7; color: #15143b; }
+  p { max-width: 360px; padding: 24px; text-align: center; background: #fff; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,.08); line-height: 1.5; }
+</style>
+</head>
+<body>
+<p id="msg">Collegamento in corso…</p>
+<script>
+  // Ritorno da Dropbox: passa code e state alla pagina del CRM che ha aperto questa finestra
+  // (stessa origine, BroadcastChannel) e si chiude.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var dati = { state: q.get('state'), code: q.get('code'), error: q.get('error'), error_description: q.get('error_description') };
+    try { new BroadcastChannel('ns-dropbox-auth').postMessage(dati); } catch (e) { /* browser senza BroadcastChannel */ }
+    document.getElementById('msg').textContent = dati.error
+      ? 'Collegamento non riuscito: ' + (dati.error_description || dati.error) + '. Puoi chiudere questa finestra.'
+      : 'Dropbox collegato. Puoi chiudere questa finestra e tornare al CRM.';
+    setTimeout(function () { window.close(); }, 800);
+  })();
+</script>
+</body>
+</html>

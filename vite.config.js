@@ -39,6 +39,8 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
         globIgnores: ['firebase-messaging-sw.js'],
+        // il ritorno da Dropbox arriva con ?code=...: deve aprire la sua pagina, non la home dell'app
+        navigateFallbackDenylist: [/^\/dropbox-auth\.html/],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
