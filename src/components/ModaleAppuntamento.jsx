@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import toast from "react-hot-toast";
 import Icona from './Icona';
+import { useCalendariGoogle } from '../hooks/useCalendariGoogle';
 
 function ModaleAppuntamento({ appuntamento, defaultValues, onClose, onSave, aziende, consulenti = [], userRole = 'admin' }) {
+    const { calendari, calendarioDi } = useCalendariGoogle();
     const defaultForm = {
         tipoCliente: 'registrato',
         aziendaId: aziende.length > 0 ? aziende[0].id : '',
@@ -450,6 +452,24 @@ function ModaleAppuntamento({ appuntamento, defaultValues, onClose, onSave, azie
                         {durataExtra && <option value={durataExtra}>{durataExtra} minuti</option>}
                     </select>
                 </div>
+
+                {calendari.length > 1 && (
+                    <div style={{ marginBottom: '15px' }}>
+                        <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '14px' }}>
+                            Calendario Google
+                        </label>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span aria-hidden="true" style={{ width: 12, height: 12, flexShrink: 0, borderRadius: '50%', background: calendarioDi(form)?.colore || 'var(--line)' }} />
+                            <select
+                                value={calendarioDi(form)?.id || ''}
+                                onChange={(e) => handleChange('calendario', e.target.value)}
+                                style={{ width: '100%', padding: '8px', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-sm)', fontSize: '14px', background: 'white' }}
+                            >
+                                {calendari.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                            </select>
+                        </div>
+                    </div>
+                )}
 
                 <div style={{ marginBottom: '15px' }}>
                     <label style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold', fontSize: '14px' }}>

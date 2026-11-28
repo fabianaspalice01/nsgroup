@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '../firebase';
 import Icona from './Icona';
+import ConfirmModal from './ConfirmModal';
 
 const chiama = (dati) => httpsCallable(functions, 'googleCalendar', { timeout: 540000 })(dati).then((r) => r.data);
 
@@ -18,8 +19,13 @@ const bottone = (attivo = true) => ({
 
 function ModaleGoogleCalendar({ onClose }) {
     const [stato, setStato] = useState(null);
-    const [calendarId, setCalendarId] = useState('');
+    // calendari collegati (modificabili qui: nome, colore, principale) e ID del calendario da aggiungere
+    const [elenco, setElenco] = useState([]);
+    const [principale, setPrincipale] = useState('');
     const [attivo, setAttivo] = useState(true);
+    const [nuovoId, setNuovoId] = useState('');
+    const [daImportare, setDaImportare] = useState('');
+    const [confermaElimina, setConfermaElimina] = useState(false);
     const [occupato, setOccupato] = useState('');
     const oggi = new Date();
     const [dal, setDal] = useState(`${oggi.getFullYear() - 1}-01-01`);
@@ -28,7 +34,7 @@ function ModaleGoogleCalendar({ onClose }) {
 
     useEffect(() => {
         chiama({ azione: 'stato' })
-            .then((s) => { setStato(s); setCalendarId(s.calendarId); if (s.calendarId) setAttivo(s.attivo); })
+            .then((s) => { setStato(s); setElenco(s.calendari || []); setPrincipale(s.calendarId || ''); setAttivo(s.attivo ?? true); })
             .catch((e) => { toast.error(e.message); setStato({}); });
     }, []);
 
@@ -47,10 +53,33 @@ function ModaleGoogleCalendar({ onClose }) {
         }
     };
 
-    const salva = async () => {
-        const r = await esegui('salva', { calendarId, attivo }, (x) => `Collegato a «${x.nome}»`);
-        if (r) setStato((s) => ({ ...s, calendarId: calendarId.trim(), attivo }));
+    const applica = (r) => {
+        setStato((s) => ({ ...s, calendari: r.calendari, calendarId: r.calendarId, attivo: r.attivo }));
+        setPrincipale(r.calendarId);
+        setAttivo(r.attivo);
     };
+
+    const aggiungi = async () => {
+        const r = await esegui('aggiungi', { calendarId: nuovoId.trim() }, (x) => `Collegato «${x.nome}»`);
+        if (!r) return;
+        // le modifiche non ancora salvate agli altri calendari restano
+        setElenco((attuale) => r.calendari.map((c) => attuale.find((x) => x.id === c.id) || c));
+        applica(r);
+        setNuovoId('');
+    };
+
+    const salva = async () => {
+        const r = await esegui('salva', { calendari: elenco, calendarId: principale, attivo }, () => 'Calendari salvati');
+        if (r) { setElenco(r.calendari); applica(r); }
+    };
+
+    const modifica = (id, campo, valore) => setElenco((l) => l.map((c) => (c.id === id ? { ...c, [campo]: valore } : c)));
+    const rimuovi = (id) => {
+        setElenco((l) => l.filter((c) => c.id !== id));
+        if (principale === id) setPrincipale(elenco.find((c) => c.id !== id)?.id || '');
+    };
+    const daSalvare = !!stato && (JSON.stringify(elenco) !== JSON.stringify(stato.calendari || [])
+        || principale !== (stato.calendarId || '') || attivo !== !!stato.attivo);
 
     const esporta = async () => {
         const r = await esegui('esporta', {}, (x) => `${x.inviati} appuntamenti inviati a Google`);
@@ -59,18 +88,29 @@ function ModaleGoogleCalendar({ onClose }) {
 
     const importa = async () => {
         if (!dal || !al || dal > al) { toast.error('Intervallo di date non valido'); return; }
-        const r = await esegui('importa', { dal, al }, (x) => `${x.importati} eventi importati`);
+        const r = await esegui('importa', { dal, al, calendario: daImportare }, (x) => `${x.importati} eventi importati`);
         if (r) {
             setEsito(`Importati: ${r.importati} · già presenti: ${r.giaPresenti} · creati dall'app (saltati): ${r.creatiDallApp}`);
             setStato((s) => ({ ...s, ultimaImportazione: { il: new Date().toISOString(), dal, al, ...r } }));
         }
     };
 
+    const eliminaImportati = async () => {
+        setConfermaElimina(false);
+        const r = await esegui('eliminaImportati', { calendario: daImportare }, (x) => `${x.eliminati} appuntamenti importati eliminati`);
+        if (r) {
+            setEsito(`Eliminati dall'agenda: ${r.eliminati}. Su Google Calendar gli eventi restano tutti.`);
+            if (!daImportare) setStato((s) => ({ ...s, ultimaImportazione: null }));
+        }
+    };
+
+    const nomeScelto = (stato?.calendari || []).find((c) => c.id === daImportare)?.nome;
+
     const copia = () => {
         navigator.clipboard?.writeText(stato.serviceAccount).then(() => toast.success('Indirizzo copiato'));
     };
 
-    const collegato = !!stato?.calendarId;
+    const collegato = !!stato?.calendari?.length;
     const ultima = stato?.ultimaImportazione;
 
     return (
@@ -102,20 +142,51 @@ function ModaleGoogleCalendar({ onClose }) {
                             )}
                         </div>
 
-                        {/* 2. Calendario */}
+                        {/* 2. Calendari */}
                         <div style={sezione}>
-                            <h4 style={titoloSezione}>2. Collega il calendario</h4>
-                            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>ID calendario</label>
-                            <input value={calendarId} onChange={(e) => setCalendarId(e.target.value)} placeholder="es. nome@gmail.com" style={input} />
-                            <p style={{ margin: '4px 0 10px', fontSize: 11, color: 'var(--ink-muted)' }}>
-                                Per il calendario principale è l'indirizzo Gmail; per gli altri si trova in «Integra calendario».
+                            <h4 style={titoloSezione}>2. Collega i calendari</h4>
+                            <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-muted)', lineHeight: 1.5 }}>
+                                Puoi collegarne più d'uno (per esempio uno per tipo di lavoro): l'agenda si divide per calendario, con il suo colore.
+                                Ogni calendario va condiviso con l'indirizzo del punto 1.
                             </p>
+
+                            {elenco.length > 0 && (
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
+                                    {elenco.map((c) => (
+                                        <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, background: 'white', border: '1px solid var(--line)', borderLeft: `5px solid ${c.colore}`, borderRadius: 8 }}>
+                                            <input type="color" value={c.colore} onChange={(e) => modifica(c.id, 'colore', e.target.value)} title="Colore in agenda"
+                                                style={{ width: 32, height: 32, padding: 0, border: 'none', background: 'none', cursor: 'pointer', flexShrink: 0 }} />
+                                            <div style={{ flex: 1, minWidth: 0 }}>
+                                                <input value={c.nome} onChange={(e) => modifica(c.id, 'nome', e.target.value)} aria-label="Nome del calendario" style={{ ...input, padding: 6, fontWeight: 700 }} />
+                                                <div title={c.id} style={{ fontSize: 11, color: 'var(--ink-muted)', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.id}</div>
+                                            </div>
+                                            <label title="Riceve gli appuntamenti creati in app senza un calendario scelto" style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, whiteSpace: 'nowrap', cursor: 'pointer' }}>
+                                                <input type="radio" name="principale" checked={principale === c.id} onChange={() => setPrincipale(c.id)} />
+                                                Principale
+                                            </label>
+                                            <button onClick={() => rimuovi(c.id)} title="Scollega questo calendario" style={{ border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--danger)', fontSize: 15 }}>✕</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+
+                            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{elenco.length ? 'Aggiungi un altro calendario' : 'ID calendario'}</label>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                                <input value={nuovoId} onChange={(e) => setNuovoId(e.target.value)} placeholder="es. nome@gmail.com o ...@group.calendar.google.com" style={input} />
+                                <button onClick={aggiungi} disabled={!!occupato || !nuovoId.trim()} style={{ ...bottone(!occupato && !!nuovoId.trim()), whiteSpace: 'nowrap' }}>
+                                    {occupato === 'aggiungi' ? 'Verifica…' : 'Verifica e aggiungi'}
+                                </button>
+                            </div>
+                            <p style={{ margin: '4px 0 12px', fontSize: 11, color: 'var(--ink-muted)' }}>
+                                Per il calendario principale è l'indirizzo Gmail; per gli altri si trova in «Impostazioni e condivisione → Integra calendario».
+                            </p>
+
                             <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12, cursor: 'pointer' }}>
                                 <input type="checkbox" checked={attivo} onChange={(e) => setAttivo(e.target.checked)} />
                                 Invia automaticamente a Google gli appuntamenti creati, modificati o eliminati in agenda
                             </label>
-                            <button onClick={salva} disabled={!!occupato || !calendarId.trim()} style={bottone(!occupato && !!calendarId.trim())}>
-                                {occupato === 'salva' ? 'Verifica in corso…' : 'Salva e verifica'}
+                            <button onClick={salva} disabled={!!occupato || !daSalvare} style={bottone(!occupato && daSalvare)}>
+                                {occupato === 'salva' ? 'Salvataggio…' : 'Salva modifiche'}
                             </button>
                             {collegato && (
                                 <span style={{ marginLeft: 10, fontSize: 12, color: stato.attivo ? 'var(--success)' : 'var(--warning)', fontWeight: 700 }}>
@@ -131,6 +202,15 @@ function ModaleGoogleCalendar({ onClose }) {
                                 Gli eventi del periodo diventano appuntamenti (tipo «Da Google Calendar»). Se il titolo contiene il nome di
                                 un'azienda vengono collegati a quell'azienda. Gli eventi già importati non vengono duplicati.
                             </p>
+                            {(stato.calendari || []).length > 1 && (
+                                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 10 }}>
+                                    Calendario
+                                    <select value={daImportare} onChange={(e) => setDaImportare(e.target.value)} style={{ ...input, marginTop: 4 }}>
+                                        <option value="">Tutti i calendari</option>
+                                        {stato.calendari.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                                    </select>
+                                </label>
+                            )}
                             <div style={{ display: 'flex', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
                                 <label style={{ flex: 1, minWidth: 140, fontSize: 13, fontWeight: 600 }}>
                                     Dal <input type="date" value={dal} onChange={(e) => setDal(e.target.value)} style={{ ...input, marginTop: 4 }} />
@@ -141,6 +221,10 @@ function ModaleGoogleCalendar({ onClose }) {
                             </div>
                             <button onClick={importa} disabled={!collegato || !!occupato} style={bottone(collegato && !occupato)}>
                                 {occupato === 'importa' ? 'Importazione in corso…' : 'Importa eventi'}
+                            </button>
+                            <button onClick={() => setConfermaElimina(true)} disabled={!!occupato}
+                                style={{ marginLeft: 8, padding: '9px 14px', borderRadius: 8, border: '1px solid #fecaca', background: 'var(--danger-soft)', color: 'var(--danger)', cursor: occupato ? 'default' : 'pointer', fontSize: 13, fontWeight: 700 }}>
+                                {occupato === 'eliminaImportati' ? 'Eliminazione…' : 'Elimina appuntamenti importati'}
                             </button>
                             {ultima && (
                                 <p style={{ margin: '8px 0 0', fontSize: 11, color: 'var(--ink-muted)' }}>
@@ -168,6 +252,17 @@ function ModaleGoogleCalendar({ onClose }) {
                     </>
                 )}
             </div>
+            {confermaElimina && (
+                <div onClick={(e) => e.stopPropagation()}>
+                    <ConfirmModal
+                        danger
+                        confirmLabel="Elimina"
+                        message={`Eliminare dall'agenda tutti gli appuntamenti importati da Google${nomeScelto ? ` dal calendario «${nomeScelto}»` : ''}? Gli eventi su Google Calendar non vengono toccati e potrai reimportarli. Gli appuntamenti creati nell'app restano.`}
+                        onCancel={() => setConfermaElimina(false)}
+                        onConfirm={eliminaImportati}
+                    />
+                </div>
+            )}
         </div>
     );
 }

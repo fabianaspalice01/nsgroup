@@ -12,6 +12,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { storage, db, auth } from '../firebase';
 import { collection, addDoc, updateDoc, doc } from 'firebase/firestore';
 import Icona from './Icona';
+import { useCalendariGoogle } from '../hooks/useCalendariGoogle';
 
 function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, onDeleteAppuntamento, canDelete = true, userRole = 'admin', userData, listino = {}, serviziExtra = [], tuttiIServizi = [], checklistVoci = [] }) {
     const [mostraModale, setMostraModale] = useState(false);
@@ -28,6 +29,10 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
     const [nuovoAppuntamentoDefaults, setNuovoAppuntamentoDefaults] = useState(null);
     const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
     const [mostraGoogle, setMostraGoogle] = useState(false);
+    // Calendari Google collegati: con più di uno l'agenda si divide per calendario (filtro e colori)
+    const { calendari, calendarioDi } = useCalendariGoogle();
+    const piuCalendari = calendari.length > 1;
+    const [filtroCalendario, setFiltroCalendario] = useState('tutti');
 
     useEffect(() => {
         const handler = () => {
@@ -95,9 +100,22 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
         return `${min} min`;
     };
 
-    const badgeGoogle = (app, size) => app.origine === 'google' && (
-        <span title="Importato da Google Calendar" style={{ fontSize: size, background: '#e8f0fe', color: 'var(--primary-ink)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>GOOGLE</span>
-    );
+    const badgeGoogle = (app, size) => {
+        const cal = piuCalendari ? calendarioDi(app) : null;
+        return (
+            <>
+                {cal && (
+                    <span title={`Calendario «${cal.nome}»`} style={{ fontSize: size, background: `${cal.colore}1f`, color: cal.colore, border: `1px solid ${cal.colore}66`, padding: '1px 8px', borderRadius: 12, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        <span aria-hidden="true" style={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', background: cal.colore, marginRight: 5, verticalAlign: 'middle' }} />
+                        {cal.nome}
+                    </span>
+                )}
+                {app.origine === 'google' && (
+                    <span title="Importato da Google Calendar" style={{ fontSize: size, background: '#e8f0fe', color: 'var(--primary-ink)', padding: '2px 8px', borderRadius: 12, fontWeight: 700 }}>GOOGLE</span>
+                )}
+            </>
+        );
+    };
 
     const getColoreStato = (stato) => {
         const colori = {
@@ -133,6 +151,7 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
     // ===== Filtri + ordinamento =====
     const appuntamentiFiltrati = appuntamenti
         .filter((app) => (filtroStato === 'tutti' ? true : app.stato === filtroStato))
+        .filter((app) => (!piuCalendari || filtroCalendario === 'tutti' ? true : calendarioDi(app)?.id === filtroCalendario))
         .filter((app) => {
             const q = normalizeText(searchTerm);
             if (!q) return true;
@@ -798,6 +817,31 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                 ))}
             </div>
 
+            {/* Calendari Google */}
+            {piuCalendari && (
+                <div style={{ display: 'flex', gap: 8, marginBottom: 14, overflowX: isMobile ? 'auto' : 'visible', flexWrap: isMobile ? 'nowrap' : 'wrap', paddingBottom: isMobile ? 2 : 0 }}>
+                    {[{ id: 'tutti', nome: 'Tutti i calendari', colore: null }, ...calendari].map((c) => {
+                        const attivo = filtroCalendario === c.id;
+                        return (
+                            <button
+                                key={c.id}
+                                onClick={() => setFiltroCalendario(c.id)}
+                                aria-pressed={attivo}
+                                style={{
+                                    display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', flexShrink: 0, borderRadius: 20, cursor: 'pointer', fontSize: 13, fontWeight: 600,
+                                    border: `1.5px solid ${attivo ? (c.colore || 'var(--primary)') : 'var(--line)'}`,
+                                    background: attivo ? (c.colore ? `${c.colore}1f` : 'var(--primary-soft)') : '#fff',
+                                    color: attivo ? (c.colore || 'var(--primary)') : 'var(--ink-muted)',
+                                }}
+                            >
+                                {c.colore && <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: '50%', background: c.colore }} />}
+                                {c.nome}
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+
             {/* Cerca */}
             <div style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span style={{ fontSize: 13, color: 'var(--ink-muted)' }}><Icona nome="cerca" /></span>
@@ -840,6 +884,11 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                         selectMirror
                         nowIndicator
                         events={eventi}
+                        eventDidMount={(info) => {
+                            // con più calendari la barra laterale dell'evento prende il colore del suo calendario
+                            const colore = piuCalendari ? calendarioDi(info.event.extendedProps)?.colore : null;
+                            if (colore) info.el.style.setProperty('border-left-color', colore, 'important');
+                        }}
                         editable={userRole !== 'consulente'}
                         eventStartEditable={userRole !== 'consulente'}
                         eventDurationEditable={userRole !== 'consulente'}
