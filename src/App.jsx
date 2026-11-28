@@ -44,9 +44,11 @@ import PaginaManutenzioni from './components/PaginaManutenzioni';
 import PaginaGestionale from './components/PaginaGestionale';
 import PaginaArchivioDropbox from './components/PaginaArchivioDropbox';
 import { useVistaManutenzioni } from './hooks/useVistaManutenzioni';
+import { pagineVisibili, RUOLI_CON_PAGINE } from './utils/pagine';
+import { useCartelleDropbox } from './hooks/useCartelleDropbox';
+import { useAccessiPagine } from './hooks/useAccessiPagine';
 
 // Portale esterno mostrato all'account azienda (link provvisorio, da sostituire con quello vero)
-const PORTALE_ESTERNO = { url: 'https://www.esempio.it', label: 'Vai al portale' };
 
 const TIPI_CONTROLLO = [
   'Visita di sicurezza',
@@ -64,6 +66,8 @@ function App({ session }) {
   const { aziende } = useAziende(userData);
   const { appuntamenti } = useAppuntamenti(userData);
   const aziendeManutentore = useVistaManutenzioni(userData?.ruolo === 'manutentore');
+  const haCartelleDropbox = useCartelleDropbox(userData);
+  const paginePermesse = useAccessiPagine(userData);
 
   const [aziendaSelezionataId, setAziendaSelezionataId] = useState(null);
   const [navKey, setNavKey] = useState(0);
@@ -135,10 +139,8 @@ function App({ session }) {
       setVistaCorrente('agenda');
     }
     if (['admin', 'operatore', 'consulente'].includes(userData.ruolo)) caricaConsulenti();
-    if (['admin', 'operatore'].includes(userData.ruolo)) caricaOperatori();
-    if (['admin', 'operatore'].includes(userData.ruolo)) caricaReferenti();
-    // L'account azienda legge solo la propria scheda: niente listino né altre raccolte
-    if (userData.ruolo === 'azienda') return;
+    if (['admin', 'operatore', 'consulente'].includes(userData.ruolo)) caricaOperatori();
+    if (['admin', 'operatore', 'consulente'].includes(userData.ruolo)) caricaReferenti();
     if (userData.ruolo === 'admin' || userData.ruolo === 'operatore') {
       caricaPreventivi();
       getDoc(doc(db, 'config', 'tipiControllo')).then(snap => {
@@ -179,13 +181,6 @@ function App({ session }) {
     );
     return () => unsub();
   }, [userData?.ruolo, userData?.nome]);
-
-  // Auto-seleziona l'azienda per il ruolo 'azienda' non appena arriva da onSnapshot
-  useEffect(() => {
-    if (userData?.ruolo === 'azienda' && aziende.length > 0 && !aziendaSelezionataId) {
-      setAziendaSelezionataId(aziende[0].id);
-    }
-  }, [userData, aziende, aziendaSelezionataId]);
 
   // Reset selezione se l'azienda selezionata viene eliminata
   useEffect(() => {
@@ -836,33 +831,25 @@ function App({ session }) {
   }
 
   const isAdmin = userData.ruolo === 'admin' || userData.ruolo === 'operatore';
+  // personale interno: vede le pagine scelte per lui da un amministratore
+  const isPersonale = RUOLI_CON_PAGINE.includes(userData.ruolo);
+  const isConsulente = userData.ruolo === 'consulente';
 
-  const vociNav = isAdmin ? [
-    { id: 'dashboard', label: 'Home', icona: 'home' },
-    { id: 'agenda', label: 'Agenda', icona: 'agenda' },
-    { id: 'planning', label: 'Planning', icona: 'planning' },
-    ...(userData.ruolo === 'admin' ? [
-      { id: 'gestionale', label: 'Gestionale', icona: 'gestionale' },
-      { id: 'dropbox', label: 'Archivio Dropbox', icona: 'archivio' },
-    ] : []),
-    { id: 'utenti', label: 'Utenti', icona: 'utenti' },
-    { id: 'preventivi', label: 'Preventivi', icona: 'preventivi' },
-    ...(userData.ruolo === 'admin' ? [{ id: 'contabilita', label: 'Contabilità', icona: 'contabilita' }] : []),
-    { id: 'listino', label: 'Listino', icona: 'listino' },
-    { id: 'impostazioni', label: 'Impostazioni', icona: 'impostazioni' },
-  ] : userData.ruolo === 'consulente' ? [
-    { id: 'agenda', label: 'Agenda', icona: 'agenda' },
-    { id: 'aziende', label: 'Aziende', icona: 'aziende' },
-    { id: 'preventivi', label: 'Preventivi', icona: 'preventivi' },
-  ] : userData.ruolo === 'manutentore' ? [
-    { id: 'manutenzioni', label: 'Manutenzioni', icona: 'manutenzioni' },
-  ] : userData.ruolo === 'azienda' ? [
-    { id: 'portale', label: PORTALE_ESTERNO.label, icona: 'portale', href: PORTALE_ESTERNO.url },
-  ] : [];
+  // Pagine del menu: quelle scelte da un amministratore (o, senza scelta, quelle del ruolo).
+  // Senza scelta salvata l'Archivio Dropbox compare a chi non è amministratore solo se ha cartelle condivise.
+  const vociNav = userData.ruolo === 'manutentore'
+    ? [{ id: 'manutenzioni', label: 'Manutenzioni', icona: 'manutenzioni' }]
+    : pagineVisibili(userData, paginePermesse)
+      .filter(v => v.id !== 'dropbox' || userData.ruolo === 'admin' || paginePermesse || haCartelleDropbox);
+
+  // Una pagina nascosta non si apre nemmeno da un collegamento interno: si mostra la prima consentita
+  const vistaAttiva = !RUOLI_CON_PAGINE.includes(userData.ruolo) || vociNav.some(v => v.id === vistaCorrente)
+    ? vistaCorrente
+    : vociNav[0]?.id || null;
 
   // Dalla scheda di un'azienda, una voce del menu riporta alla vista scelta
   const handleVoceNav = id => {
-    if (isAdmin) setAziendaSelezionataId(null);
+    if (isPersonale) setAziendaSelezionataId(null);
     setVistaCorrente(id);
   };
 
@@ -892,7 +879,7 @@ function App({ session }) {
 
       <Navigazione
         voci={vociNav}
-        attiva={isAdmin && aziendaSelezionata ? 'dashboard' : vistaCorrente}
+        attiva={isPersonale && aziendaSelezionata ? 'dashboard' : vistaAttiva}
         onSeleziona={handleVoceNav}
         userData={userData}
         onLogout={logout}
@@ -914,10 +901,10 @@ function App({ session }) {
         ) : null}
       >
       <div className="App">
-        {/* ADMIN / OPERATORE - Vede tutto */}
-        {isAdmin && !aziendaSelezionata && (
+        {/* PERSONALE INTERNO - le pagine scelte dall'amministratore; il ruolo decide cosa si può fare in ognuna */}
+        {isPersonale && !aziendaSelezionata && (
           <>
-            {vistaCorrente === 'dashboard' && (
+            {vistaAttiva === 'dashboard' && (
               <>
                 <Dashboard
                   aziende={aziendAttive}
@@ -944,14 +931,14 @@ function App({ session }) {
               </>
             )}
 
-            {vistaCorrente === 'agenda' && (
+            {vistaAttiva === 'agenda' && (
               <Agenda
                 appuntamenti={appuntamenti}
                 aziende={aziende}
                 consulenti={consulenti}
                 onSaveAppuntamento={handleSaveAppuntamento}
                 onDeleteAppuntamento={handleDeleteAppuntamento}
-                canDelete={true}
+                canDelete={!isConsulente}
                 userRole={userData.ruolo}
                 userData={userData}
                 listino={listino}
@@ -961,27 +948,41 @@ function App({ session }) {
               />
             )}
 
-            {vistaCorrente === 'planning' && (
+            {vistaAttiva === 'planning' && (
               <PaginaPlanning operatori={operatoriList} userData={userData} />
             )}
 
-            {userData.ruolo === 'admin' && vistaCorrente === 'gestionale' && (
-              <PaginaGestionale />
+            {vistaAttiva === 'gestionale' && (
+              <PaginaGestionale puoCaricare={userData.ruolo === 'admin'} />
             )}
 
-            {userData.ruolo === 'admin' && vistaCorrente === 'dropbox' && (
-              <PaginaArchivioDropbox utente={userData.nome} />
+            {vistaAttiva === 'dropbox' && (
+              <PaginaArchivioDropbox utente={userData.nome} ruolo={userData.ruolo} />
             )}
 
-            {vistaCorrente === 'utenti' && (
+            {vistaAttiva === 'utenti' && (
               <GestioneUtenti aziende={aziende} utenteCorrente={userData} />
             )}
 
-            {userData.ruolo === 'admin' && vistaCorrente === 'contabilita' && (
+            {vistaAttiva === 'contabilita' && (
               <ContabilitaGruppo utente={userData.nome} />
             )}
 
-            {vistaCorrente === 'preventivi' && (
+            {vistaAttiva === 'preventivi' && isConsulente && (
+              <PaginaPreventivi
+                preventivi={preventivi}
+                titolo="I miei preventivi"
+                contratti={contratti}
+                onContratto={(prev, contratto) => setModaleContratto({ preventivo: prev, contratto })}
+                onDettaglio={setPreventivoDettaglio}
+                onPagamento={setPreventivoPerPagamento}
+                onModifica={prev => { setPreventivoPerModifica(prev); setMotivazioneTemp(''); setMostraPromptMotivazione(true); }}
+                canCambiaStato={false}
+                isMobile={isMobile}
+              />
+            )}
+
+            {vistaAttiva === 'preventivi' && !isConsulente && (
               <PaginaPreventivi
                 preventivi={preventivi}
                 titolo="Preventivi"
@@ -1026,59 +1027,7 @@ function App({ session }) {
               />
             )}
 
-            {vistaCorrente === 'listino' && (
-              <PaginaListino />
-            )}
-
-            {vistaCorrente === 'impostazioni' && (
-              <Impostazioni
-                giorniPreavviso={giorniPreavviso}
-                onUpdate={setGiorniPreavviso}
-              />
-            )}
-          </>
-        )}
-
-        {/* ADMIN / OPERATORE - Scheda azienda con tutti i permessi */}
-        {isAdmin && aziendaSelezionata && (
-          <SchedaAzienda
-            key={navKey}
-            azienda={aziendaSelezionata}
-            onBack={handleBack}
-            onAddControllo={handleAddControllo}
-            onUpdateAzienda={handleUpdateAzienda}
-            tipiControllo={TIPI_CONTROLLO}
-            readOnly={false}
-            aziende={aziende}
-            preventivi={preventivi}
-            tabIniziale={tabAzienda}
-            referenti={referentiList}
-            userData={userData}
-            onDeletePreventivo={handleDeletePreventivo}
-          />
-        )}
-
-        {/* CONSULENTE - Agenda + Preventivi */}
-        {userData.ruolo === 'consulente' && (
-          <div>
-            {vistaCorrente === 'agenda' && (
-              <Agenda
-                appuntamenti={appuntamenti}
-                aziende={aziende}
-                consulenti={consulenti}
-                onSaveAppuntamento={handleSaveAppuntamento}
-                onDeleteAppuntamento={handleDeleteAppuntamento}
-                canDelete={false}
-                userRole={userData.ruolo}
-                userData={userData}
-                listino={listino}
-                serviziExtra={serviziExtra}
-                tuttiIServizi={tuttiIServizi}
-                checklistVoci={checklistVoci}
-              />
-            )}
-
-            {vistaCorrente === 'aziende' && (
+            {vistaAttiva === 'aziende' && (
               <PaginaAziendeAssegnate
                 tutteLeAziende
                 aziende={aziende}
@@ -1092,70 +1041,47 @@ function App({ session }) {
               />
             )}
 
-            {modaleContratto && (
-              <ModaleContratto
-                onClose={() => setModaleContratto(null)}
-                onSave={handleSaveContratto}
-                aziende={aziendAttive}
-                preventivo={modaleContratto.preventivo}
-                contrattoInModifica={modaleContratto.contratto}
-                userData={userData}
-              />
+            {vistaAttiva === 'manutenzioni' && (
+              <PaginaManutenzioni aziende={aziendAttive} utente={userData.nome} onApriAzienda={id => handleNavigaAzienda(id, 'manutenzioni')} />
             )}
 
-            {mostraModalePreventivo && (
-              <ModalePreventivo
-                onClose={() => { setMostraModalePreventivo(false); setPreventivoInModifica(null); }}
-                onSave={handleSavePreventivo}
-                aziende={aziendAttive}
-                appuntamento={null}
-                userData={userData}
-                preventivoInModifica={preventivoInModifica}
-                listino={listino}
-                serviziExtra={serviziExtra}
-                tuttiIServizi={tuttiIServizi}
-                checklistVoci={checklistVoci}
-              />
+            {vistaAttiva === 'listino' && (
+              <PaginaListino />
             )}
 
-            {vistaCorrente === 'preventivi' && (
-              <PaginaPreventivi
-                preventivi={preventivi}
-                titolo="I miei preventivi"
-                contratti={contratti}
-                onContratto={(prev, contratto) => setModaleContratto({ preventivo: prev, contratto })}
-                onDettaglio={setPreventivoDettaglio}
-                onPagamento={setPreventivoPerPagamento}
-                onModifica={prev => { setPreventivoPerModifica(prev); setMotivazioneTemp(''); setMostraPromptMotivazione(true); }}
-                canCambiaStato={false}
-                isMobile={isMobile}
+            {vistaAttiva === 'impostazioni' && (
+              <Impostazioni
+                giorniPreavviso={giorniPreavviso}
+                onUpdate={setGiorniPreavviso}
               />
             )}
-          </div>
+          </>
         )}
 
-        {/* AZIENDA - Solo visualizzazione propri dati */}
-        {userData.ruolo === 'azienda' && aziendaSelezionata && (
+        {/* Scheda azienda: completa per admin e operatori, in sola lettura per i consulenti */}
+        {isPersonale && aziendaSelezionata && (
           <SchedaAzienda
+            key={navKey}
             azienda={aziendaSelezionata}
-            onBack={() => {}}
-            onAddControllo={() => {}}
-            onUpdateAzienda={() => {}}
+            onBack={handleBack}
+            onAddControllo={handleAddControllo}
+            onUpdateAzienda={handleUpdateAzienda}
             tipiControllo={TIPI_CONTROLLO}
-            readOnly={true}
+            readOnly={isConsulente}
+            aziende={aziende}
+            preventivi={preventivi}
+            tabIniziale={tabAzienda}
+            referenti={referentiList}
             userData={userData}
+            onDeletePreventivo={handleDeletePreventivo}
           />
         )}
+
         {/* MANUTENTORE - Solo manutenzioni, con la morosità dell'azienda ma senza importi */}
         {userData.ruolo === 'manutentore' && (
           <PaginaManutenzioni aziende={aziendeManutentore} utente={userData.nome} manutentore />
         )}
 
-        {userData.ruolo === 'azienda' && !aziendaSelezionata && (
-          <p style={{ textAlign: 'center', color: 'var(--ink-muted)', padding: 40 }}>
-            Nessun dato disponibile per la tua azienda. Contatta NS Consulting.
-          </p>
-        )}
 
         {mostraModaleAzienda && (
           <ModaleAzienda

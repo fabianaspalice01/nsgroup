@@ -55,3 +55,46 @@
 @media (max-width: 768px) {
   .dbx-riga__meta { flex-basis: 100%; order: 3; }
 }
+
+.dbx-viewer { display: flex; flex-direction: column; width: 94vw; max-width: 1200px; height: 92vh; border-radius: var(--radius-xl); background: var(--surface); box-shadow: var(--shadow-pop); overflow: hidden; }
+.dbx-viewer__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.dbx-viewer__head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbx-viewer__azioni { display: flex; gap: var(--space-2); flex-shrink: 0; }
+.dbx-viewer__corpo { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: var(--surface-2); overflow: auto; }
+.dbx-viewer__corpo iframe { width: 100%; height: 100%; border: 0; background: #fff; }
+.dbx-viewer__corpo img, .dbx-viewer__corpo video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.dbx-viewer__corpo pre { align-self: stretch; width: 100%; margin: 0; padding: 16px; background: #fff; font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+
+.dbx-selezione { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 44px; padding: 6px var(--space-5); border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-muted); }
+.dbx-selezione label { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.dbx-selezione--attiva { background: var(--primary-soft); color: var(--ink); font-weight: 600; }
+.dbx-selezione__azioni { display: flex; gap: var(--space-2); }
+.dbx-riga__spunta { flex-shrink: 0; width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.dbx-riga--scelta { background: var(--primary-soft); }
+.dbx-scelta { max-width: 520px; }
+.dbx-scelta__lista { display: flex; flex-direction: column; height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.dbx-scelta__lista > button { display: flex; align-items: center; gap: 6px; padding: 9px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.dbx-scelta__lista > button span:nth-of-type(1) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dbx-scelta__lista > button:hover:not(:disabled) { background: var(--surface-2); }
+.dbx-scelta__lista > button:disabled { color: var(--ink-muted); cursor: not-allowed; }
+.dbx-scelta__nuova { align-self: flex-start; }
+
+span.dbx-riga__spunta { display: inline-block; }
+.dbx-condivisa { display: inline-flex; align-items: center; flex-shrink: 0; padding: 1px 7px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); font-size: 11px; font-weight: 600; }
+.dbx-condividi { max-width: 560px; }
+.dbx-condividi h3 { display: flex; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.dbx-condividi__lista { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
+.dbx-condividi__riga { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.dbx-condividi__riga:last-child { border-bottom: 0; }
+.dbx-condividi__riga--attiva { background: var(--primary-soft); }
+.dbx-condividi__chi { display: flex; align-items: center; gap: 10px; flex: 1 1 240px; min-width: 0; cursor: pointer; }
+.dbx-condividi__chi span { display: flex; flex-direction: column; min-width: 0; }
+.dbx-condividi__chi strong { font-size: 14px; }
+.dbx-condividi__chi small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink-muted); }
+.dbx-condividi__modifica { display: flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; cursor: pointer; }
+.dbx-condividi input[type="checkbox"] { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.dbx-condividi input[type="checkbox"]:disabled { cursor: not-allowed; }
+
+.dbx-condividi__lista--scelte { max-height: 22vh; }
+.dbx-condividi__vuoto { padding: 10px 12px; border: 1px dashed var(--line); border-radius: var(--radius-md); font-size: 13px; color: var(--ink-muted); }
+.dbx-condividi .dbx-briciole { margin-bottom: 6px; }

@@ -308,3 +308,6 @@ Object.assign(exports, require('./manutenzioni'));
 
 // ── GESTIONALE NS: pagina riservata agli amministratori ─────────────────────
 Object.assign(exports, require('./gestionale'));
+
+// ── ARCHIVIO DROPBOX: cartelle condivise con chi non è amministratore ───────
+Object.assign(exports, require('./dropbox'));

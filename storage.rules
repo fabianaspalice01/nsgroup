@@ -21,6 +21,14 @@ service firebase.storage {
         && firestore.exists(/databases/(default)/documents/manutentori/$(request.auth.token.email.lower()));
     }
 
+    // Pagina scelta da un amministratore per questo utente (accessi_pagine/<email> in Firestore).
+    function haPagina(pagina) {
+      return request.auth != null && request.auth.token.email is string
+        && !isAzienda() && !isManutentore()
+        && firestore.exists(/databases/(default)/documents/accessi_pagine/$(request.auth.token.email.lower()))
+        && pagina in firestore.get(/databases/(default)/documents/accessi_pagine/$(request.auth.token.email.lower())).data.pagine;
+    }
+
     function eLaMiaAzienda(aziendaId) {
       return isAzienda()
         && firestore.get(/databases/(default)/documents/accessi_azienda/$(request.auth.token.email.lower())).data.attivo == true
@@ -37,9 +45,9 @@ service firebase.storage {
       allow read, write: if request.auth != null && !isAzienda() && !isManutentore() && !cartella.matches('crm_.*') && cartella != 'gestionale';
     }
 
-    // Allegati della contabilità (crm_<azienda>/allegati/...): solo amministratori.
+    // Allegati della contabilità (crm_<azienda>/allegati/...): amministratori e chi ha la pagina Contabilità.
     match /{cartella}/{rest=**} {
-      allow read, write: if cartella.matches('crm_.*') && isAdmin();
+      allow read, write: if cartella.matches('crm_.*') && (isAdmin() || haPagina('contabilita'));
     }
 
     // Gestionale NS (pagina HTML con i dati dei clienti): solo amministratori.

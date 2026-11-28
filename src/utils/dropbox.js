@@ -176,6 +176,49 @@ export async function cerca(query, path) {
 }
 
 export const linkTemporaneo = async (path) => (await rpc('files/get_temporary_link', { path })).link;
+
+/* ───────── lettura (anteprima nel CRM) ───────── */
+
+// Come si mostra un file: il browser legge da sé PDF, immagini, testo, audio e video; per i documenti
+// Office Dropbox fornisce l'anteprima già convertita (PDF, o HTML per i fogli di calcolo).
+// HTML e SVG non si aprono mai come pagina: potrebbero eseguire script con l'origine del CRM.
+const MIME = {
+  pdf: 'application/pdf',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp',
+  txt: 'text/plain', log: 'text/plain', md: 'text/plain', json: 'text/plain', xml: 'text/plain', csv: 'text/plain', html: 'text/plain', htm: 'text/plain', svg: 'text/plain',
+  mp4: 'video/mp4', webm: 'video/webm', mov: 'video/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', ogg: 'audio/ogg',
+};
+const ANTEPRIMA_PDF = ['doc', 'docx', 'docm', 'odt', 'rtf', 'ppt', 'pptx', 'pptm', 'pps', 'ppsx', 'ppsm', 'odp', 'ai', 'eps'];
+const ANTEPRIMA_HTML = ['xls', 'xlsx', 'xlsm', 'ods'];
+const LIMITE_LETTURA = 200 * 1024 * 1024;
+
+const estensione = (nome) => (nome.includes('.') ? nome.split('.').pop().toLowerCase() : '');
+
+export function modoLettura(voce) {
+  const ext = estensione(voce.name);
+  if (voce.size > LIMITE_LETTURA) return null;
+  if (MIME[ext]) return { tipo: MIME[ext].split('/')[0] === 'application' ? 'pdf' : MIME[ext].split('/')[0], mime: MIME[ext], fonte: 'file' };
+  if (ANTEPRIMA_PDF.includes(ext)) return { tipo: 'pdf', mime: 'application/pdf', fonte: 'anteprima' };
+  if (ANTEPRIMA_HTML.includes(ext)) return { tipo: 'foglio', mime: 'text/html', fonte: 'anteprima' };
+  return null;
+}
+
+async function scaricaBlob(endpoint, arg) {
+  const h = await intestazioni({ 'Dropbox-API-Arg': argHeader(arg) });
+  const r = await fetch(CONTENT + endpoint, { method: 'POST', headers: h });
+  if (!r.ok) throw await errore(r);
+  return r.blob();
+}
+
+// contenuto pronto da mostrare: { tipo, url (blob), testo? }
+export async function leggi(voce) {
+  const modo = modoLettura(voce);
+  if (!modo) throw new Error('Anteprima non disponibile per questo file.');
+  const grezzo = await scaricaBlob(modo.fonte === 'anteprima' ? 'files/get_preview' : 'files/download', { path: voce.path_lower });
+  const blob = new Blob([grezzo], { type: modo.mime });
+  if (modo.tipo === 'text' || modo.tipo === 'foglio') return { tipo: modo.tipo, testo: await blob.text() };
+  return { tipo: modo.tipo, url: URL.createObjectURL(blob) };
+}
 export const creaCartella = (path) => rpc('files/create_folder_v2', { path, autorename: false });
 export const sposta = (da, a) => rpc('files/move_v2', { from_path: da, to_path: a, autorename: false });
 export const elimina = (path) => rpc('files/delete_v2', { path });

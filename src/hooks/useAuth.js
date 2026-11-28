@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, query, where, getDocs } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, onSnapshot } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 
 export function useAuth() {
@@ -10,7 +10,12 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    // dopo il login si resta in ascolto del proprio utente: le pagine scelte da un amministratore
+    // (e una disattivazione) valgono subito, senza dover rientrare
+    let smettiDiAscoltare = () => {};
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      smettiDiAscoltare();
+      smettiDiAscoltare = () => {};
       if (firebaseUser) {
         try {
           const q = query(collection(db, 'users'), where('email', '==', firebaseUser.email));
@@ -20,8 +25,8 @@ export function useAuth() {
             const userDoc = snap.docs[0];
             const data = { id: userDoc.id, ...userDoc.data() };
 
-            const ruoloValido = ['admin', 'operatore', 'consulente', 'manutentore'].includes(data.ruolo)
-              || (data.ruolo === 'azienda' && !!data.aziendaId);
+            // l'account azienda è dismesso: non entra più
+            const ruoloValido = ['admin', 'operatore', 'consulente', 'manutentore'].includes(data.ruolo);
             if (!ruoloValido) {
               setUser(null);
               setUserData(null);
@@ -40,6 +45,22 @@ export function useAuth() {
 
             setUser(firebaseUser);
             setUserData(data);
+            smettiDiAscoltare = onSnapshot(doc(db, 'users', userDoc.id), (snapUtente) => {
+              if (!snapUtente.exists()) return;
+              const nuovo = snapUtente.data();
+              if (!nuovo.attivo) {
+                toast.error("Il tuo account è stato disattivato. Contatta l'amministratore.");
+                signOut(auth);
+                return;
+              }
+              // si aggiornano solo le pagine nascoste, e solo se cambiano: altri campi (es. il token delle
+              // notifiche) cambiano spesso e farebbero ripartire i caricamenti che dipendono dall'utente
+              const pagine = Array.isArray(nuovo.pagineNascoste) ? nuovo.pagineNascoste : [];
+              setUserData((prima) => {
+                if (!prima || JSON.stringify(prima.pagineNascoste || []) === JSON.stringify(pagine)) return prima;
+                return { ...prima, pagineNascoste: pagine };
+              });
+            }, () => {});
           } else {
             toast.error('Utente non autorizzato');
             await signOut(auth);
@@ -55,7 +76,7 @@ export function useAuth() {
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    return () => { smettiDiAscoltare(); unsubscribe(); };
   }, []);
 
   const login = async (email, password) => {

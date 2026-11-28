@@ -3,6 +3,7 @@ import { ref, uploadBytes } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
 import toast from 'react-hot-toast';
 import { storage, functions } from '../firebase';
+import PropTypes from 'prop-types';
 import Icona from './Icona';
 
 // Il gestionale NS è una pagina HTML autonoma (con i dati dei clienti al suo interno).
@@ -11,7 +12,8 @@ import Icona from './Icona';
 // Si legge tramite la funzione scaricaGestionale (niente download diretto da Storage, quindi niente CORS).
 const PERCORSO = 'gestionale/NS_GESTIONALE.html';
 
-export default function PaginaGestionale() {
+// puoCaricare: solo gli amministratori sostituiscono il file (storage.rules); gli altri lo aprono soltanto
+export default function PaginaGestionale({ puoCaricare = false }) {
   const [url, setUrl] = useState(null);
   const [stato, setStato] = useState('caricamento'); // caricamento | pronto | assente | errore
   const [caricando, setCaricando] = useState(false);
@@ -85,14 +87,16 @@ export default function PaginaGestionale() {
               <Icona nome="portale" testo />Apri a schermo intero
             </a>
           )}
-          {stato !== 'caricamento' && pulsanteCarica}
+          {puoCaricare && stato !== 'caricamento' && pulsanteCarica}
         </div>
       </div>
 
       {stato === 'caricamento' && <p style={{ color: 'var(--ink-muted)' }}>Caricamento del gestionale…</p>}
       {stato === 'assente' && (
         <div className="ns-card" style={{ padding: 24, color: 'var(--ink-muted)' }}>
-          Il gestionale non è ancora stato caricato. Usa «Carica il file del gestionale» e scegli NS_GESTIONALE.html.
+          {puoCaricare
+            ? 'Il gestionale non è ancora stato caricato. Usa «Carica il file del gestionale» e scegli NS_GESTIONALE.html.'
+            : 'Il gestionale non è ancora stato caricato: chiedi a un amministratore.'}
         </div>
       )}
       {stato === 'errore' && (
@@ -111,3 +115,5 @@ export default function PaginaGestionale() {
     </div>
   );
 }
+
+PaginaGestionale.propTypes = { puoCaricare: PropTypes.bool };

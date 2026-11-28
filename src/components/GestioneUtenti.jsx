@@ -6,6 +6,9 @@ import { httpsCallable } from 'firebase/functions';
 import { db, firebaseConfig, functions } from '../firebase';
 import toast from "react-hot-toast";
 import Icona from './Icona';
+import ModalePagineUtente from './ModalePagineUtente';
+import ModaleCartelleDropbox from './ModaleCartelleDropbox';
+import { idPagine, TUTTE_LE_PAGINE, RUOLI_CON_PAGINE } from '../utils/pagine';
 
 // Le regole di Firebase riconoscono gli amministratori dalla raccolta admins (una voce per email):
 // solo loro possono leggere la contabilità (crm_*). Va tenuta allineata a ruolo e stato degli utenti.
@@ -40,6 +43,8 @@ const ricostruisciVisteManutentori = () => httpsCallable(functions, 'ricostruisc
   .catch(err => console.error('Errore preparazione vista manutentori:', err));
 
 const RUOLI_VALIDI =['admin', 'operatore', 'consulente', 'azienda', 'manutentore'];
+// ruoli che si possono assegnare: l'account azienda è dismesso (i vecchi restano in elenco per eliminarli)
+const RUOLI_ASSEGNABILI = ['admin', 'operatore', 'consulente', 'manutentore'];
 
 function GestioneUtenti({ aziende, utenteCorrente }) {
   const [utenti, setUtenti] = useState([]);
@@ -48,12 +53,32 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
   const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
   const [utentePerElimina, setUtentePerElimina] = useState(null);
   const [utentePerRuolo, setUtentePerRuolo] = useState(null);
+  const [utentePerPagine, setUtentePerPagine] = useState(null);
+  const [utentePerDropbox, setUtentePerDropbox] = useState(null);
+  const [cartelleDropbox, setCartelleDropbox] = useState({}); // email → numero di cartelle condivise
+  // le cartelle Dropbox si scelgono per operatori e consulenti (gli admin vedono già tutto)
+  const puoScegliereDropbox = (u) => utenteCorrente?.ruolo === 'admin' && ['operatore', 'consulente'].includes(u.ruolo);
+  // solo un amministratore sceglie le pagine degli altri (non le proprie, per non chiudersi fuori)
+  const puoScegliereLePagine = (u) => utenteCorrente?.ruolo === 'admin' && u.email !== utenteCorrente?.email && RUOLI_CON_PAGINE.includes(u.ruolo);
+  const [accessiPagine, setAccessiPagine] = useState({}); // email → pagine scelte dall'amministratore
+  const etichettaPagine = (u) => `${idPagine(u, accessiPagine[(u.email || '').toLowerCase()] ?? null).length}/${TUTTE_LE_PAGINE.length}`;
   const [nuovoRuolo, setNuovoRuolo] = useState('');
   const [nuovoAziendaId, setNuovoAziendaId] = useState('');
   const [utentePerAziende, setUtentePerAziende] = useState(null);
   const [aziendeTemp, setAziendeTemp] = useState([]);
   const [downloadTemp, setDownloadTemp] = useState([]);
   const [confirmAssegna, setConfirmAssegna] = useState(null); // { az, assegnatoNome }
+
+  useEffect(() => {
+    if (utenteCorrente?.ruolo !== 'admin') return undefined;
+    const stopDropbox = onSnapshot(collection(db, 'dropbox_permessi'),
+      (snap) => setCartelleDropbox(Object.fromEntries(snap.docs.map((d) => [d.id, (d.data().cartelle || []).length]))),
+      () => setCartelleDropbox({}));
+    const stopPagine = onSnapshot(collection(db, 'accessi_pagine'),
+      (snap) => setAccessiPagine(Object.fromEntries(snap.docs.map((d) => [d.id, d.data().pagine]))),
+      () => setAccessiPagine({}));
+    return () => { stopDropbox(); stopPagine(); };
+  }, [utenteCorrente?.ruolo]);
 
   useEffect(() => {
     const handle = () => setIsMobile(window.innerWidth < 768);
@@ -111,7 +136,7 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
 
   const salvaRuolo = async () => {
     if (!utentePerRuolo) return;
-    if (!RUOLI_VALIDI.includes(nuovoRuolo)) {
+    if (!RUOLI_ASSEGNABILI.includes(nuovoRuolo)) {
       toast.error('Seleziona un ruolo');
       return;
     }
@@ -288,7 +313,7 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                       color: utente.ruolo === 'admin' ? 'var(--primary)' : utente.ruolo === 'operatore' ? 'var(--primary-ink)' : utente.ruolo === 'consulente' ? 'var(--success)' : 'var(--warning)',
                       padding: '3px 10px', borderRadius: 12, fontSize: 11, fontWeight: 600
                     }}>
-                      {utente.ruolo === 'admin' ? 'Admin' : utente.ruolo === 'operatore' ? 'Operatore' : utente.ruolo === 'consulente' ? 'Consulente' : utente.ruolo === 'manutentore' ? 'Manutentore' : 'Azienda'}
+                      {utente.ruolo === 'admin' ? 'Admin' : utente.ruolo === 'operatore' ? 'Operatore' : utente.ruolo === 'consulente' ? 'Consulente' : utente.ruolo === 'manutentore' ? 'Manutentore' : 'Azienda (dismesso)'}
                     </span>
                     <span style={{
                       background: utente.attivo ? 'var(--success-soft)' : 'var(--danger-soft)',
@@ -323,6 +348,22 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                         style={{ background: 'var(--primary-soft)', color: 'var(--primary)', border: '1px solid #c3cde3', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
                       >
                         <Icona nome="modifica" testo />Ruolo
+                      </button>
+                    )}
+                    {puoScegliereLePagine(utente) && (
+                      <button
+                        onClick={() => setUtentePerPagine(utente)}
+                        style={{ background: 'white', color: 'var(--primary)', border: '1px solid #c3cde3', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
+                      >
+                        <Icona nome="elenco" testo />Pagine ({etichettaPagine(utente)})
+                      </button>
+                    )}
+                    {puoScegliereDropbox(utente) && (
+                      <button
+                        onClick={() => setUtentePerDropbox(utente)}
+                        style={{ background: 'white', color: 'var(--primary)', border: '1px solid #c3cde3', padding: '8px 14px', borderRadius: 8, cursor: 'pointer', fontSize: 12, fontWeight: 600 }}
+                      >
+                        <Icona nome="archivio" testo />Dropbox ({cartelleDropbox[(utente.email || '').toLowerCase()] || 0})
                       </button>
                     )}
                     {!['azienda', 'manutentore'].includes(utente.ruolo) && (
@@ -364,6 +405,8 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                 <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Stato</th>
                 <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Attiva/Disattiva</th>
                 <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Ruolo</th>
+                <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Pagine</th>
+                <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Dropbox</th>
                 <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Aziende</th>
                 <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 12, fontWeight: 600, color: 'var(--ink-muted)', letterSpacing: '.08em', textTransform: 'uppercase', fontFamily: 'var(--font-condensed)' }}>Elimina</th>
               </tr>
@@ -384,7 +427,7 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                       color: utente.ruolo === 'admin' ? 'var(--primary)' : utente.ruolo === 'operatore' ? 'var(--primary-ink)' : utente.ruolo === 'consulente' ? 'var(--success)' : 'var(--warning)',
                       padding: '4px 12px', borderRadius: 12, fontSize: 12, fontWeight: 600
                     }}>
-                      {utente.ruolo === 'admin' ? 'Admin' : utente.ruolo === 'operatore' ? 'Operatore' : utente.ruolo === 'consulente' ? 'Consulente' : utente.ruolo === 'manutentore' ? 'Manutentore' : 'Azienda'}
+                      {utente.ruolo === 'admin' ? 'Admin' : utente.ruolo === 'operatore' ? 'Operatore' : utente.ruolo === 'consulente' ? 'Consulente' : utente.ruolo === 'manutentore' ? 'Manutentore' : 'Azienda (dismesso)'}
                     </span>
                   </td>
                   <td style={{ padding: '12px 16px', fontSize: 13, color: 'var(--ink-muted)' }}>
@@ -424,6 +467,28 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                         <Icona nome="modifica" testo />Ruolo
                       </button>
                     ) : <span style={{ color: '#c9d1e0', fontSize: 12 }}>—</span>}
+                  </td>
+                  <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                    {puoScegliereLePagine(utente) ? (
+                      <button
+                        onClick={() => setUtentePerPagine(utente)}
+                        title="Scegli quali pagine vede questo utente"
+                        style={{ background: 'white', color: 'var(--primary)', border: '1px solid #c3cde3', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                      >
+                        <Icona nome="elenco" testo />{etichettaPagine(utente)}
+                      </button>
+                    ) : <span style={{ color: '#c9d1e0', fontSize: 12 }}>—</span>}
+                  </td>
+                  <td style={{ padding: '12px 16px', textAlign: 'center' }}>
+                    {puoScegliereDropbox(utente) ? (
+                      <button
+                        onClick={() => setUtentePerDropbox(utente)}
+                        title="Scegli quali cartelle Dropbox vede questo utente"
+                        style={{ background: 'white', color: 'var(--primary)', border: '1px solid #c3cde3', padding: '6px 12px', borderRadius: 6, cursor: 'pointer', fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}
+                      >
+                        <Icona nome="archivio" testo />{cartelleDropbox[(utente.email || '').toLowerCase()] ? `${cartelleDropbox[(utente.email || '').toLowerCase()]} cartell${cartelleDropbox[(utente.email || '').toLowerCase()] === 1 ? 'a' : 'e'}` : 'Nessuna'}
+                      </button>
+                    ) : <span style={{ color: '#c9d1e0', fontSize: 12 }}>{utente.ruolo === 'admin' ? 'Tutte' : '—'}</span>}
                   </td>
                   <td style={{ padding: '12px 16px', textAlign: 'center' }}>
                     {!['azienda', 'manutentore'].includes(utente.ruolo) ? (
@@ -490,6 +555,9 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
         </div>
       )}
 
+      {utentePerPagine && <ModalePagineUtente utente={utentePerPagine} onClose={() => setUtentePerPagine(null)} />}
+      {utentePerDropbox && <ModaleCartelleDropbox utente={utentePerDropbox} onClose={() => setUtentePerDropbox(null)} />}
+
       {utentePerRuolo && (
         <div style={{ position: 'fixed', inset: 0, background: 'var(--overlay)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000 }}>
           <div style={{ background: 'white', borderRadius: 'var(--radius-xl)', padding: 28, width: '90%', maxWidth: 420, boxShadow: 'var(--shadow-pop)' }}>
@@ -507,7 +575,6 @@ function GestioneUtenti({ aziende, utenteCorrente }) {
                 <option value="consulente">Consulente</option>
                 <option value="operatore">Operatore</option>
                 <option value="manutentore">Manutentore</option>
-                <option value="azienda">Azienda</option>
               </select>
             </div>
 
@@ -688,7 +755,7 @@ function ModaleNuovoUtente({ onClose, onSave, aziende, puoCreareAdmin }) {
       return;
     }
 
-    if (!RUOLI_VALIDI.includes(form.ruolo)) {
+    if (!RUOLI_ASSEGNABILI.includes(form.ruolo)) {
       setError('Seleziona un ruolo');
       return;
     }
@@ -791,7 +858,6 @@ function ModaleNuovoUtente({ onClose, onSave, aziende, puoCreareAdmin }) {
             <option value="consulente">Consulente</option>
             <option value="operatore">Operatore</option>
             <option value="manutentore">Manutentore</option>
-            <option value="azienda">Azienda</option>
           </select>
         </div>
 
