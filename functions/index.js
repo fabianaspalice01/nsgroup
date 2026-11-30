@@ -309,5 +309,8 @@ Object.assign(exports, require('./manutenzioni'));
 // ── GESTIONALE NS: pagina riservata agli amministratori ─────────────────────
 Object.assign(exports, require('./gestionale'));
 
+// ── CRM CONTABILITÀ: versione della pagina caricata dagli amministratori ────
+Object.assign(exports, require('./crmProgramma'));
+
 // ── ARCHIVIO DROPBOX: cartelle condivise con chi non è amministratore ───────
 Object.assign(exports, require('./dropbox'));

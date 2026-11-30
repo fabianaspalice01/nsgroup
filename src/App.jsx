@@ -965,7 +965,7 @@ function App({ session }) {
             )}
 
             {vistaAttiva === 'contabilita' && (
-              <ContabilitaGruppo utente={userData.nome} />
+              <ContabilitaGruppo utente={userData.nome} puoAggiornare={userData.ruolo === 'admin'} />
             )}
 
             {vistaAttiva === 'preventivi' && isConsulente && (

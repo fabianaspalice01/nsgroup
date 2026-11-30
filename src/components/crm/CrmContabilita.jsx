@@ -62,21 +62,25 @@ function creaArchivio(azienda, nomeAzienda, utente) {
   return { archivio, chiudi };
 }
 
-export default function CrmContabilita({ azienda, nomeAzienda, utente, className, style }) {
+// html: versione del CRM caricata da un amministratore (crm_programma/ su Storage); senza, quella del sito.
+// Con srcdoc la pagina ha la stessa origine dell'app, quindi trova window.parent.NS_CRM e salva su Firestore.
+export default function CrmContabilita({ azienda, nomeAzienda, utente, html, className, style }) {
   const cornice = useRef(null);
 
-  // L'iframe riceve l'indirizzo solo dopo che l'archivio è pronto, così il CRM lo trova all'avvio
+  // L'iframe riceve la pagina solo dopo che l'archivio è pronto, così il CRM lo trova all'avvio
   useEffect(() => {
     const { archivio, chiudi } = creaArchivio(azienda, nomeAzienda, utente);
     window.NS_CRM = archivio;
     const iframe = cornice.current;
-    iframe.src = '/crm-contabilita.html';
+    if (html) iframe.srcdoc = html;
+    else iframe.src = '/crm-contabilita.html';
     return () => {
+      iframe.removeAttribute('srcdoc');
       iframe.src = 'about:blank';
       chiudi();
       delete window.NS_CRM;
     };
-  }, [azienda, nomeAzienda, utente]);
+  }, [azienda, nomeAzienda, utente, html]);
 
   return <iframe ref={cornice} className={className} style={style} title={`Contabilità ${nomeAzienda}`} />;
 }
@@ -85,6 +89,7 @@ CrmContabilita.propTypes = {
   azienda: PropTypes.string.isRequired,
   nomeAzienda: PropTypes.string.isRequired,
   utente: PropTypes.string,
+  html: PropTypes.string,
   className: PropTypes.string,
   style: PropTypes.object,
 };

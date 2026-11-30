@@ -47,7 +47,13 @@ service firebase.storage {
 
     // Allegati della contabilità (crm_<azienda>/allegati/...): amministratori e chi ha la pagina Contabilità.
     match /{cartella}/{rest=**} {
-      allow read, write: if cartella.matches('crm_.*') && (isAdmin() || haPagina('contabilita'));
+      allow read, write: if cartella.matches('crm_.*') && cartella != 'crm_programma' && (isAdmin() || haPagina('contabilita'));
+    }
+
+    // Pagina del CRM contabilità caricata dal sito: la sostituiscono solo gli amministratori.
+    match /crm_programma/{rest=**} {
+      allow read: if isAdmin() || haPagina('contabilita');
+      allow write: if isAdmin();
     }
 
     // Gestionale NS (pagina HTML con i dati dei clienti): solo amministratori.
