@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ref, uploadBytes, deleteObject } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
+import { collection, getDocs } from 'firebase/firestore';
 import toast from 'react-hot-toast';
-import { storage, functions } from '../../firebase';
+import { storage, functions, db } from '../../firebase';
 import CrmContabilita from './CrmContabilita';
 import { Orbita } from '../Login';
 import '../Login.css';
@@ -24,9 +25,34 @@ const ALTEZZA = 'calc(100vh - 200px)';
 const percorsoCrm = (azienda) => `crm_programma/${azienda}/crm-contabilita.html`;
 const fmtData = (iso) => (iso ? new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) : '');
 
-// Il CRM salva su Firebase solo se usa l'archivio che l'app gli passa (window.parent.NS_CRM):
-// un file senza quel collegamento salverebbe i dati solo nel browser, quindi non si accetta.
-const usaArchivioApp = (testo) => testo.includes('NS_CRM');
+// Il CRM salva su Firebase solo se usa l'archivio che l'app gli passa: direttamente (window.parent.NS_CRM)
+// oppure, se è la versione modificata come pagina Claude, tramite window.claude.use('db'), che l'app
+// collega a NS_CRM all'apertura (CrmContabilita.jsx). Un file senza nessuno dei due salverebbe solo nel browser.
+const usaArchivioApp = (testo) => testo.includes('NS_CRM') || /claude\s*\.\s*use\s*\(/.test(testo);
+
+// Archivi della contabilità (collezioni crm_<società>_<nome>), come in COLS di public/crm-contabilita.html.
+// I dati stanno su Firestore, non nel file: una nuova versione li ritrova solo se legge gli stessi archivi.
+const ARCHIVI = ['clienti', 'fornitori', 'fatture', 'movimenti', 'visite', 'registri', 'ddt', 'preventivi'];
+
+// archivi che il nuovo file legge (const COLS = [...]); null se il file non li dichiara in quel modo
+const archiviDelFile = (testo) => {
+  const m = testo.match(/COLS\s*=\s*\[([^\]]*)\]/);
+  return m ? [...m[1].matchAll(/["']([^"']+)["']/g)].map((x) => x[1]) : null;
+};
+
+// Copia dei dati della società prima di cambiare versione, nello stesso formato del «Backup» del CRM,
+// così si può ricaricare dal CRM stesso con «Ripristina».
+async function copiaDati(azienda, stampo, utente) {
+  const copia = { versione: 1, esportato: new Date().toISOString() };
+  await Promise.all(ARCHIVI.map(async (nome) => {
+    const snap = await getDocs(collection(db, `crm_${azienda}_${nome}`));
+    copia[nome] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  }));
+  const blob = new Blob([JSON.stringify(copia)], { type: 'application/json' });
+  await uploadBytes(ref(storage, `crm_programma/${azienda}/backup-dati/${stampo}.json`), blob,
+    { contentType: 'application/json', customMetadata: { caricatoDa: utente || '' } });
+  return copia;
+}
 
 export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
   // Nessuna azienda aperta all'ingresso: prima si sceglie quale contabilità vedere
@@ -66,25 +92,58 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
     }
     const testo = await file.text();
     if (!usaArchivioApp(testo)) {
-      toast.error('Questo file non è collegato all\'app (manca NS_CRM): i dati non verrebbero salvati su Firebase. Caricamento annullato.', { duration: 8000 });
+      toast.error('Questo file salva i dati solo nel browser, non nell\'archivio online: caricamento annullato. Parti dalla versione attuale («Scarica versione attuale»), modificala e ricaricala.', { duration: 10000 });
       return;
     }
-    if (!window.confirm(`Sostituire il CRM contabilità di ${scelta.nome} con questo file? Le altre società non cambiano e i dati già salvati restano invariati.`)) return;
+    const archivi = archiviDelFile(testo);
+    if (archivi) {
+      const mancanti = ARCHIVI.filter((a) => !archivi.includes(a));
+      if (mancanti.length) {
+        toast.error(`Questo file non legge gli archivi: ${mancanti.join(', ')}. I dati già salvati non comparirebbero: caricamento annullato.`, { duration: 10000 });
+        return;
+      }
+    } else if (!window.confirm('Non riesco a verificare che questo file legga gli stessi archivi della versione attuale (clienti, fatture, movimenti…). Se li chiama in un altro modo, i dati già salvati non comparirebbero. Caricarlo comunque?')) {
+      return;
+    }
+    if (!window.confirm(`Sostituire il CRM contabilità di ${scelta.nome} con questo file? Le altre società non cambiano. I dati restano su Firebase e prima del cambio ne salvo comunque una copia.`)) return;
     setLavoro(true);
     try {
+      const stampo = new Date().toISOString().replace(/[:.]/g, '-');
+      // prima la copia dei dati: se non riesce, la versione non si cambia
+      try {
+        await copiaDati(aziendaId, stampo, utente);
+      } catch (err) {
+        console.error('Copia dati CRM:', err);
+        toast.error('Non sono riuscito a salvare una copia dei dati: versione non cambiata.');
+        return;
+      }
       const blob = new Blob([testo], { type: 'text/html' });
       const meta = { contentType: 'text/html', customMetadata: { caricatoDa: utente || '' } };
       await uploadBytes(ref(storage, percorsoCrm(aziendaId)), blob, meta);
       // copia d'archivio di ogni versione caricata, per poter tornare indietro
-      const stampo = new Date().toISOString().replace(/[:.]/g, '-');
       await uploadBytes(ref(storage, `crm_programma/${aziendaId}/versioni/${stampo}.html`), blob, meta).catch(() => {});
-      toast.success(`CRM contabilità di ${scelta.nome} aggiornato`);
+      toast.success(`CRM contabilità di ${scelta.nome} aggiornato: i dati sono quelli di prima`);
       setGiro((g) => g + 1);
     } catch (err) {
       console.error('Caricamento CRM:', err);
       toast.error('Caricamento non riuscito');
     } finally {
       setLavoro(false);
+    }
+  };
+
+  // il file da cui partire per le modifiche: quello in uso per questa società (caricato o del sito)
+  const scaricaAttuale = async () => {
+    try {
+      const testo = crm.html || await (await fetch('/crm-contabilita.html', { cache: 'no-store' })).text();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([testo], { type: 'text/html' }));
+      a.download = `crm-contabilita-${aziendaId}.html`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    } catch (err) {
+      console.error('Download CRM:', err);
+      toast.error('Download non riuscito');
     }
   };
 
@@ -195,6 +254,9 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
           </span>
           <span style={{ display: 'flex', gap: 8 }}>
             <input ref={inputRef} type="file" accept=".html,.htm,text/html" hidden onChange={caricaVersione} />
+            <button type="button" className="ns-btn ns-btn--ghost ns-btn--sm" onClick={scaricaAttuale} disabled={!crmPronto}>
+              Scarica versione attuale
+            </button>
             {crmPronto && crm.html && (
               <button type="button" className="ns-btn ns-btn--ghost ns-btn--sm" onClick={ripristina} disabled={lavoro}>
                 Torna alla versione del sito

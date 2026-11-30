@@ -62,6 +62,19 @@ function creaArchivio(azienda, nomeAzienda, utente) {
   return { archivio, chiudi };
 }
 
+// Una versione modificata come pagina Claude chiede l'archivio con window.claude.use('db') invece di NS_CRM:
+// in testa alla pagina si aggiunge un collegamento che le risponde con l'archivio dell'app (Firestore).
+const COLLEGAMENTO = '<script>(function(){try{var a=window.parent!==window&&window.parent.NS_CRM;'
+  + 'if(a){window.claude=window.claude||{};window.claude.use=function(n){return Promise.resolve(n==="db"?a:null);};}}catch(e){}})();</script>';
+
+function collega(html) {
+  if (html.includes('NS_CRM')) return html;
+  const testa = html.match(/<head[^>]*>/i) || html.match(/<!doctype[^>]*>/i);
+  if (!testa) return COLLEGAMENTO + html;
+  const fine = testa.index + testa[0].length;
+  return html.slice(0, fine) + COLLEGAMENTO + html.slice(fine);
+}
+
 // html: versione del CRM caricata da un amministratore (crm_programma/ su Storage); senza, quella del sito.
 // Con srcdoc la pagina ha la stessa origine dell'app, quindi trova window.parent.NS_CRM e salva su Firestore.
 export default function CrmContabilita({ azienda, nomeAzienda, utente, html, className, style }) {
@@ -72,7 +85,7 @@ export default function CrmContabilita({ azienda, nomeAzienda, utente, html, cla
     const { archivio, chiudi } = creaArchivio(azienda, nomeAzienda, utente);
     window.NS_CRM = archivio;
     const iframe = cornice.current;
-    if (html) iframe.srcdoc = html;
+    if (html) iframe.srcdoc = collega(html);
     else iframe.src = '/crm-contabilita.html';
     return () => {
       iframe.removeAttribute('srcdoc');
