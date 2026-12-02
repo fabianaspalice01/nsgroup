@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { ref, uploadBytes, deleteObject } from 'firebase/storage';
 import { httpsCallable } from 'firebase/functions';
-import { collection, getDocs } from 'firebase/firestore';
+import { collection, getDocs, query, limit } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import { storage, functions, db } from '../../firebase';
 import CrmContabilita from './CrmContabilita';
@@ -98,8 +98,22 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
     const archivi = archiviDelFile(testo);
     if (archivi) {
       const mancanti = ARCHIVI.filter((a) => !archivi.includes(a));
-      if (mancanti.length) {
-        toast.error(`Questo file non legge gli archivi: ${mancanti.join(', ')}. I dati già salvati non comparirebbero: caricamento annullato.`, { duration: 10000 });
+      // un archivio che il file non legge è un problema solo se contiene già dei dati
+      let conDati = [];
+      try {
+        conDati = (await Promise.all(mancanti.map(async (nome) => {
+          const snap = await getDocs(query(collection(db, `crm_${aziendaId}_${nome}`), limit(1)));
+          return snap.empty ? null : nome;
+        }))).filter(Boolean);
+      } catch (err) {
+        console.error('Verifica archivi CRM:', err);
+        conDati = mancanti;
+      }
+      if (conDati.length) {
+        toast.error(`Questo file non legge gli archivi: ${conDati.join(', ')}, che contengono dati già salvati: non comparirebbero più. Caricamento annullato.`, { duration: 10000 });
+        return;
+      }
+      if (mancanti.length && !window.confirm(`Questo file non gestisce: ${mancanti.join(', ')} (al momento vuoti). Dopo il cambio quelle sezioni non ci saranno più. Continuare?`)) {
         return;
       }
     } else if (!window.confirm('Non riesco a verificare che questo file legga gli stessi archivi della versione attuale (clienti, fatture, movimenti…). Se li chiama in un altro modo, i dati già salvati non comparirebbero. Caricarlo comunque?')) {
