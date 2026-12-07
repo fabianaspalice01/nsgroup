@@ -19,7 +19,52 @@ function creaArchivio(azienda, nomeAzienda, utente) {
   const collAllegati = `${prefisso}allegati`;
   const ascolti = [];
 
+  // doc() senza id ne crea uno nuovo, come l'archivio delle pagine Claude (db.collection(x).doc().id)
+  const documento = (nome, id) => {
+    const rif = id ? doc(db, prefisso + nome, id) : doc(collection(db, prefisso + nome));
+    return {
+      id: rif.id,
+      set: (dati) => setDoc(rif, pulisci(dati)),
+      delete: () => deleteDoc(rif),
+      onSnapshot: (ok, errore) => {
+        // exists come valore e non come funzione: è la forma che le pagine si aspettano
+        const stop = onSnapshot(rif, (s) => ok({ id: s.id, exists: s.exists(), data: () => s.data() }), errore);
+        ascolti.push(stop);
+        return stop;
+      },
+    };
+  };
+
   const archivio = {
+    // per le pagine Claude: window.claude.use('downloads') — backup, CSV, PDF scaricati sul computer
+    downloads: {
+      async save({ filename, data, mimeType }) {
+        const blob = data instanceof Blob ? data
+          : new Blob([data], { type: mimeType || 'application/octet-stream' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename || 'file';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        return { filename: a.download };
+      },
+    },
+    // per le pagine Claude: window.claude.use('assets') — allegati salvati su Storage (crm_<azienda>/file/<id>)
+    assets: {
+      async upload(file) {
+        const id = doc(collection(db, `${prefisso}file`)).id;
+        const rif = ref(storage, `crm_${azienda}/file/${id}`);
+        await uploadBytes(rif, file, {
+          contentType: file.type || 'application/octet-stream',
+          customMetadata: { nome: file.name || '' },
+        });
+        return { id, url: await getDownloadURL(rif) };
+      },
+      delete: (id) => deleteObject(ref(storage, `crm_${azienda}/file/${id}`)),
+    },
     utente,
     azienda: nomeAzienda,
     logo: LOGHI[azienda] || null,
@@ -31,11 +76,13 @@ function creaArchivio(azienda, nomeAzienda, utente) {
         ascolti.push(stop);
         return stop;
       },
-      doc: (id) => ({
-        set: (dati) => setDoc(doc(db, prefisso + nome, id), pulisci(dati)),
-        delete: () => deleteDoc(doc(db, prefisso + nome, id)),
-      }),
+      doc: (id) => documento(nome, id),
     }),
+    // documento singolo indicato come percorso «archivio/id» (es. db.doc('meta/scuola'))
+    doc: (percorso) => {
+      const [nome, id] = String(percorso).split('/');
+      return documento(nome, id);
+    },
     allegati: {
       async elenco(chiave) {
         const snap = await getDocs(query(collection(db, collAllegati), where('chiave', '==', chiave)));
@@ -62,10 +109,10 @@ function creaArchivio(azienda, nomeAzienda, utente) {
   return { archivio, chiudi };
 }
 
-// Una versione modificata come pagina Claude chiede l'archivio con window.claude.use('db') invece di NS_CRM:
+// Una versione modificata come pagina Claude chiede l'archivio con window.claude.use('db') (e 'downloads', 'assets') invece di NS_CRM:
 // in testa alla pagina si aggiunge un collegamento che le risponde con l'archivio dell'app (Firestore).
 const COLLEGAMENTO = '<script>(function(){try{var a=window.parent!==window&&window.parent.NS_CRM;'
-  + 'if(a){window.claude=window.claude||{};window.claude.use=function(n){return Promise.resolve(n==="db"?a:null);};}}catch(e){}})();</script>';
+  + 'if(a){window.claude=window.claude||{};window.claude.use=function(n){return Promise.resolve(n==="db"?a:n==="downloads"?a.downloads:n==="assets"?a.assets:null);};}}catch(e){}})();</script>';
 
 function collega(html) {
   if (html.includes('NS_CRM')) return html;

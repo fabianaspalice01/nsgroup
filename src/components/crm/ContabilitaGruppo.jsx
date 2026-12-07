@@ -28,7 +28,9 @@ const fmtData = (iso) => (iso ? new Date(iso).toLocaleString('it-IT', { dateStyl
 // Il CRM salva su Firebase solo se usa l'archivio che l'app gli passa: direttamente (window.parent.NS_CRM)
 // oppure, se è la versione modificata come pagina Claude, tramite window.claude.use('db'), che l'app
 // collega a NS_CRM all'apertura (CrmContabilita.jsx). Un file senza nessuno dei due salverebbe solo nel browser.
-const usaArchivioApp = (testo) => testo.includes('NS_CRM') || /claude\s*\.\s*use\s*\(/.test(testo);
+// Alcune pagine prendono prima window.claude e poi chiamano .use("db") (es. var c=window.claude; c.use("db")).
+const usaArchivioApp = (testo) => testo.includes('NS_CRM') || /claude\s*\.\s*use\s*\(/.test(testo)
+  || (testo.includes('window.claude') && /\.use\(\s*["']db["']\s*\)/.test(testo));
 
 // Archivi della contabilità (collezioni crm_<società>_<nome>), come in COLS di public/crm-contabilita.html.
 // I dati stanno su Firestore, non nel file: una nuova versione li ritrova solo se legge gli stessi archivi.
@@ -42,9 +44,12 @@ const archiviDelFile = (testo) => {
 
 // Copia dei dati della società prima di cambiare versione, nello stesso formato del «Backup» del CRM,
 // così si può ricaricare dal CRM stesso con «Ripristina».
-async function copiaDati(azienda, stampo, utente) {
+// Oltre agli archivi standard si copiano quelli in più letti dalla versione attuale e dalla nuova
+// (es. agenti, dipendenti, piani…).
+async function copiaDati(azienda, stampo, utente, altri = []) {
   const copia = { versione: 1, esportato: new Date().toISOString() };
-  await Promise.all(ARCHIVI.map(async (nome) => {
+  const nomi = [...new Set([...ARCHIVI, ...altri])].filter((n) => /^[\w-]+$/.test(n));
+  await Promise.all(nomi.map(async (nome) => {
     const snap = await getDocs(collection(db, `crm_${azienda}_${nome}`));
     copia[nome] = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
   }));
@@ -109,11 +114,13 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
         console.error('Verifica archivi CRM:', err);
         conDati = mancanti;
       }
+      // si può caricare comunque: i dati restano su Firebase (e se ne salva una copia prima del cambio),
+      // non vengono cancellati; tornano visibili ricaricando una versione che legge quegli archivi
       if (conDati.length) {
-        toast.error(`Questo file non legge gli archivi: ${conDati.join(', ')}, che contengono dati già salvati: non comparirebbero più. Caricamento annullato.`, { duration: 10000 });
-        return;
-      }
-      if (mancanti.length && !window.confirm(`Questo file non gestisce: ${mancanti.join(', ')} (al momento vuoti). Dopo il cambio quelle sezioni non ci saranno più. Continuare?`)) {
+        if (!window.confirm(`ATTENZIONE: questo file non legge gli archivi: ${conDati.join(', ')}, che contengono dati già salvati.\n\nCon questa versione quei dati NON compariranno nel CRM. Non vengono cancellati: restano nell'archivio online (e prima del cambio ne salvo una copia) e ricompaiono ricaricando una versione che li legge.\n\nCaricare comunque?`)) {
+          return;
+        }
+      } else if (mancanti.length && !window.confirm(`Questo file non gestisce: ${mancanti.join(', ')} (al momento vuoti). Dopo il cambio quelle sezioni non ci saranno più. Continuare?`)) {
         return;
       }
     } else if (!window.confirm('Non riesco a verificare che questo file legga gli stessi archivi della versione attuale (clienti, fatture, movimenti…). Se li chiama in un altro modo, i dati già salvati non comparirebbero. Caricarlo comunque?')) {
@@ -125,7 +132,8 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
       const stampo = new Date().toISOString().replace(/[:.]/g, '-');
       // prima la copia dei dati: se non riesce, la versione non si cambia
       try {
-        await copiaDati(aziendaId, stampo, utente);
+        await copiaDati(aziendaId, stampo, utente,
+          [...(archivi || []), ...((crm.html && archiviDelFile(crm.html)) || [])]);
       } catch (err) {
         console.error('Copia dati CRM:', err);
         toast.error('Non sono riuscito a salvare una copia dei dati: versione non cambiata.');
