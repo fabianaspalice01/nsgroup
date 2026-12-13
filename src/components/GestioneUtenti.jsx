@@ -784,10 +784,11 @@ function ModaleNuovoUtente({ onClose, onSave, aziende, puoCreareAdmin }) {
         await allineaManutentore(form.email, form.nome, true);
         manutentoreScritto = true;
       }
-      await createUserWithEmailAndPassword(secondaryAuth, form.email, form.password);
+      await createUserWithEmailAndPassword(secondaryAuth, form.email.trim(), form.password);
 
       await addDoc(collection(db, 'users'), {
-        email: form.email,
+        // come la restituisce Firebase al login (minuscolo, senza spazi): così la scheda si ritrova
+        email: form.email.trim().toLowerCase(),
         nome: form.nome,
         ruolo: form.ruolo,
         aziendaId: form.ruolo === 'azienda' ? form.aziendaId : '',

@@ -116,8 +116,10 @@ exports.dropboxUtente = onCall({ memory: '512MiB', timeoutSeconds: 120 }, async 
   const email = s(req.auth?.token?.email).toLowerCase();
   if (!email) throw new HttpsError('unauthenticated', 'Accesso richiesto.');
   // solo personale interno attivo
-  const utenti = await db().collection('users').where('email', '==', req.auth.token.email).limit(1).get();
-  const utente = utenti.empty ? null : utenti.docs[0].data();
+  // le schede vecchie possono avere l'email con maiuscole: si confronta senza maiuscole
+  let utenti = await db().collection('users').where('email', '==', req.auth.token.email).limit(1).get();
+  if (utenti.empty) utenti = { docs: (await db().collection('users').get()).docs.filter((d) => s(d.data().email).trim().toLowerCase() === email) };
+  const utente = utenti.docs.length ? utenti.docs[0].data() : null;
   if (!utente || !utente.attivo || !['admin', 'operatore', 'consulente'].includes(utente.ruolo)) {
     throw new HttpsError('permission-denied', 'Non hai accesso all\'archivio Dropbox.');
   }

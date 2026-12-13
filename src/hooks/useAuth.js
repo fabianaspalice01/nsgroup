@@ -1,8 +1,22 @@
 import { useState, useEffect } from 'react';
 import { auth, db } from '../firebase';
 import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { collection, query, where, getDocs, doc, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, getDocs, doc, onSnapshot, updateDoc } from 'firebase/firestore';
 import toast from 'react-hot-toast';
+
+// Scheda dell'utente in «users». Firebase restituisce l'email sempre in minuscolo, ma le schede create in passato
+// la tengono come era stata scritta (es. con la maiuscola iniziale messa dal telefono): se la ricerca esatta non
+// trova nulla si confronta senza maiuscole e spazi, e si corregge la scheda così la volta dopo si trova subito.
+async function trovaUtente(email) {
+  const esatta = await getDocs(query(collection(db, 'users'), where('email', '==', email)));
+  if (!esatta.empty) return esatta.docs[0];
+  const norm = (x) => String(x || '').trim().toLowerCase();
+  let tutte;
+  try { tutte = await getDocs(collection(db, 'users')); } catch { return null; } // il manutentore legge solo la propria
+  const trovata = tutte.docs.find((d) => norm(d.data().email) === norm(email));
+  if (trovata) updateDoc(trovata.ref, { email: norm(email) }).catch(() => {});
+  return trovata || null;
+}
 
 export function useAuth() {
   const [user, setUser] = useState(null);
@@ -18,11 +32,9 @@ export function useAuth() {
       smettiDiAscoltare = () => {};
       if (firebaseUser) {
         try {
-          const q = query(collection(db, 'users'), where('email', '==', firebaseUser.email));
-          const snap = await getDocs(q);
+          const userDoc = await trovaUtente(firebaseUser.email);
 
-          if (!snap.empty) {
-            const userDoc = snap.docs[0];
+          if (userDoc) {
             const data = { id: userDoc.id, ...userDoc.data() };
 
             // l'account azienda è dismesso: non entra più
