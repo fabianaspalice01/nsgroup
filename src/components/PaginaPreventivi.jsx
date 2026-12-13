@@ -17,7 +17,7 @@ const eur = (v) => (Number(v) || 0).toLocaleString('it-IT', { minimumFractionDig
 const fdata = (iso) => (iso ? new Date(iso).toLocaleDateString('it-IT') : '—');
 const stileBtn = (bg, fg, bd) => ({ padding: '6px 10px', background: bg, color: fg, border: `1px solid ${bd}`, borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'none' });
 
-function ElencoContratti({ contratti, onContratto, isMobile }) {
+function ElencoContratti({ contratti, onContratto, onElimina, isMobile }) {
   if (!contratti.length) return null;
   const ordinati = [...contratti].sort((a, b) => String(b.data).localeCompare(String(a.data)));
   return (
@@ -33,6 +33,7 @@ function ElencoContratti({ contratti, onContratto, isMobile }) {
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
               {c.pdfUrl && <a href={c.pdfUrl} target="_blank" rel="noreferrer" style={stileBtn('var(--primary)', 'white', 'var(--primary)')}><Icona nome="documento" testo />PDF</a>}
               <button onClick={() => onContratto(null, c)} style={stileBtn('var(--warning-soft)', 'var(--warning)', '#fde68a')}><Icona nome="modifica" testo />Modifica</button>
+              {onElimina && <button onClick={() => onElimina(c)} style={stileBtn('var(--danger-soft)', 'var(--danger)', '#fecaca')}><Icona nome="cestino" testo />Elimina</button>}
             </div>
           </div>
         ))}
@@ -144,6 +145,7 @@ function PaginaPreventivi({
   contratti = [],
   onContratto,
   onNuovoContratto,
+  onEliminaContratto,
 }) {
   const contrattoDi = (prev) => contratti.find((c) => c.preventivoId === prev.id);
   const [ricerca, setRicerca] = useState('');
@@ -163,7 +165,7 @@ function PaginaPreventivi({
         {onNuovoContratto && (
           <button onClick={onNuovoContratto}
             style={{ background: 'white', color: 'var(--primary)', border: '2px solid var(--primary)', padding: '8px 18px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', fontSize: 14, marginLeft: 'auto' }}>
-            + Nuovo Contratto
+            + Aggiungi contratto
           </button>
         )}
         {showNuovo && (
@@ -171,7 +173,7 @@ function PaginaPreventivi({
             onClick={onNuovo}
             style={{ background: 'var(--primary)', color: 'white', border: 'none', padding: '10px 20px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', fontSize: 14 }}
           >
-            + Nuovo Preventivo
+            + Aggiungi preventivo
           </button>
         )}
       </div>
@@ -282,7 +284,7 @@ function PaginaPreventivi({
           })}
         </div>
       )}
-      {onContratto && <ElencoContratti contratti={contratti} onContratto={onContratto} isMobile={isMobile} />}
+      {onContratto && <ElencoContratti contratti={contratti} onContratto={onContratto} onElimina={onEliminaContratto} isMobile={isMobile} />}
     </div>
   );
 }

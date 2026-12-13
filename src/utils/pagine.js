@@ -15,7 +15,7 @@ export const TUTTE_LE_PAGINE = [
   // collegamento esterno: si apre in una nuova scheda
   { id: 'haccp', label: 'Portale HACCP', icona: 'scudo', href: 'https://haccp-digital-ns.web.app/admin/' },
   { id: 'utenti', label: 'Utenti', icona: 'utenti' },
-  { id: 'preventivi', label: 'Preventivi', icona: 'preventivi' },
+  { id: 'preventivi', label: 'Preventivi - Contratti', icona: 'preventivi' },
   { id: 'contabilita', label: 'Contabilità', icona: 'contabilita', riservata: true },
   { id: 'listino', label: 'Listino', icona: 'listino' },
   { id: 'impostazioni', label: 'Impostazioni', icona: 'impostazioni' },

@@ -10,7 +10,7 @@ import GestioneUtenti from './components/GestioneUtenti';
 import ConfirmModal from './components/ConfirmModal';
 import Navigazione from './components/Navigazione';
 import { db, storage } from './firebase';
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import {
   doc,
   collection,
@@ -691,6 +691,25 @@ function App({ session }) {
     });
   };
 
+  // Elimina un contratto (solo amministratori), con il suo PDF su Storage
+  const handleDeleteContratto = (contratto) => {
+    if (userData?.ruolo !== 'admin') return;
+    setConfirm({
+      message: `Eliminare il contratto di ${contratto.cliente?.ragioneSociale || 'questo cliente'}? Questa operazione non può essere annullata.`,
+      onConfirm: async () => {
+        setConfirm(null);
+        try {
+          await deleteDoc(doc(db, 'contratti', contratto.id));
+          if (contratto.pdfPath) await deleteObject(ref(storage, contratto.pdfPath)).catch(() => {});
+          toast.success('Contratto eliminato');
+        } catch (error) {
+          console.error("Errore nell'eliminazione del contratto:", error);
+          toast.error("Errore nell'eliminazione del contratto");
+        }
+      },
+    });
+  };
+
   const handleDeletePreventivo = (prevId) => {
     if (userData?.ruolo !== 'admin') return;
     setConfirm({
@@ -972,7 +991,10 @@ function App({ session }) {
               <PaginaPreventivi
                 preventivi={preventivi}
                 titolo="I miei preventivi"
+                showNuovo
+                onNuovo={() => setMostraModalePreventivo(true)}
                 contratti={contratti}
+                onNuovoContratto={() => setModaleContratto({})}
                 onContratto={(prev, contratto) => setModaleContratto({ preventivo: prev, contratto })}
                 onDettaglio={setPreventivoDettaglio}
                 onPagamento={setPreventivoPerPagamento}
@@ -995,6 +1017,7 @@ function App({ session }) {
                 onPagamento={setPreventivoPerPagamento}
                 onModifica={prev => { setPreventivoInModifica(prev); setMostraModalePreventivo(true); }}
                 onElimina={userData.ruolo === 'admin' ? handleDeletePreventivo : undefined}
+                onEliminaContratto={userData.ruolo === 'admin' ? handleDeleteContratto : undefined}
                 canCambiaStato
                 onCambiaStato={handleCambiaStatoPreventivo}
                 isMobile={isMobile}
