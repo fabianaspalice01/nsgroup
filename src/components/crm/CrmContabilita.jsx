@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { collection, doc, onSnapshot, setDoc, deleteDoc, updateDoc, getDocs, query, where } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
 import { db, storage } from '../../firebase';
+import { registraRaccolta } from './archivioDati';
 
 // Il CRM contabilità è una pagina HTML autonoma (public/crm-contabilita.html) caricata in un iframe.
 // Qui gli prepariamo l'archivio dell'azienda: le collezioni Firestore crm_<azienda>_* e gli allegati su Storage.
@@ -70,7 +71,7 @@ function creaArchivio(azienda, nomeAzienda, utente) {
     logo: LOGHI[azienda] || null,
     // nessun pulsante «Sincronizza con l'app»: l'allineamento avviene da solo a ogni modifica (functions/contabilita.js)
     sincronizza: null,
-    collection: (nome) => ({
+    collection: (nome) => (registraRaccolta(azienda, nome), {
       onSnapshot: (ok, errore) => {
         const stop = onSnapshot(collection(db, prefisso + nome), ok, errore);
         ascolti.push(stop);

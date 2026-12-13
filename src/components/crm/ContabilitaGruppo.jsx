@@ -6,6 +6,7 @@ import { collection, getDocs, query, limit } from 'firebase/firestore';
 import toast from 'react-hot-toast';
 import { storage, functions, db } from '../../firebase';
 import CrmContabilita from './CrmContabilita';
+import { estraiDatiDelFile, nomiArchivi, scriviDati, svuotaArchivio } from './archivioDati';
 import { Orbita } from '../Login';
 import '../Login.css';
 import './ContabilitaGruppo.css';
@@ -68,6 +69,7 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
   const crmPronto = crm.stato === 'pronto' && crm.azienda === scelta?.id;
   const [giro, setGiro] = useState(0);
   const [lavoro, setLavoro] = useState(false);
+  const [avanzamento, setAvanzamento] = useState(''); // operazioni sull'archivio dei dati
   const inputRef = useRef(null);
 
   const aziendaId = scelta?.id;
@@ -184,6 +186,71 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
     }
   };
 
+  // copia dei dati scaricata anche sul computer (oltre a quella su Storage fatta da copiaDati)
+  const scaricaCopia = (copia, stampo) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(copia)], { type: 'application/json' }));
+    a.download = `copia-contabilita-${aziendaId}-${stampo}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  };
+
+  // svuota l'archivio online della società, dopo averne salvato una copia (Storage + computer)
+  const svuota = async () => {
+    const conferma = window.prompt(`Stai per CANCELLARE tutti i dati della contabilità di ${scelta.nome} (clienti, fatture, prima nota, allegati…).\n\n`
+      + 'Prima ne salvo una copia (online e sul tuo computer), che puoi ricaricare con «Ripristina da backup».\n\nScrivi SVUOTA per confermare:');
+    if (conferma?.trim().toUpperCase() !== 'SVUOTA') { if (conferma != null) toast.error('Non confermato: nessun dato cancellato'); return; }
+    setLavoro(true);
+    try {
+      const nomi = await nomiArchivi(aziendaId, crm.html);
+      const stampo = new Date().toISOString().replace(/[:.]/g, '-');
+      setAvanzamento('Salvo una copia dei dati…');
+      let copia;
+      try {
+        copia = await copiaDati(aziendaId, stampo, utente, nomi);
+      } catch (err) {
+        console.error('Copia dati CRM:', err);
+        toast.error('Non sono riuscito a salvare una copia dei dati: nessun dato cancellato.');
+        return;
+      }
+      scaricaCopia(copia, stampo);
+      const tolti = await svuotaArchivio(aziendaId, nomi, setAvanzamento);
+      toast.success(`Archivio di ${scelta.nome} svuotato (${tolti} elementi). Copia salvata.`, { duration: 6000 });
+      setGiro((g) => g + 1);
+    } catch (err) {
+      console.error('Svuotamento archivio:', err);
+      toast.error(`Svuotamento non riuscito: ${err.message}`);
+    } finally {
+      setLavoro(false);
+      setAvanzamento('');
+    }
+  };
+
+  // riempie l'archivio con i dati incorporati nel file del CRM (quelli che mostra aperto dal disco)
+  const caricaDatiDelFile = async () => {
+    setLavoro(true);
+    try {
+      const html = crm.html || await (await fetch('/crm-contabilita.html', { cache: 'no-store' })).text();
+      const nomi = await nomiArchivi(aziendaId, html);
+      setAvanzamento('Leggo i dati contenuti nel file…');
+      const dati = await estraiDatiDelFile(html, nomi);
+      const conteggi = Object.entries(dati).filter(([, l]) => l?.length).map(([c, l]) => `${c}: ${l.length}`);
+      const tot = Object.values(dati).reduce((t, l) => t + (l?.length || 0), 0);
+      if (!tot) { toast.error('Il file non contiene dati da caricare'); return; }
+      if (!window.confirm(`Caricare nell'archivio di ${scelta.nome} i dati contenuti nel file?\n\n${conteggi.join('\n')}\n\n`
+        + 'Le schede con lo stesso codice già presenti vengono sostituite. Per partire solo da questi dati, prima usa «Svuota archivio».')) return;
+      const scritti = await scriviDati(aziendaId, dati, setAvanzamento);
+      toast.success(`Caricati ${scritti} record dal file`);
+      setGiro((g) => g + 1);
+    } catch (err) {
+      console.error('Dati del file:', err);
+      toast.error(`Caricamento dei dati non riuscito: ${err.message}`);
+    } finally {
+      setLavoro(false);
+      setAvanzamento('');
+    }
+  };
+
   if (!scelta) {
     return (
       <div className="login contab-scelta">
@@ -286,6 +353,23 @@ export default function ContabilitaGruppo({ utente, puoAggiornare = false }) {
             )}
             <button type="button" className="ns-btn ns-btn--secondary ns-btn--sm" onClick={() => inputRef.current?.click()} disabled={lavoro || !crmPronto}>
               {lavoro ? 'Attendi…' : `Carica nuova versione per ${scelta.nome}`}
+            </button>
+          </span>
+        </div>
+      )}
+
+      {puoAggiornare && crmPronto && (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12, padding: '8px 12px', border: '1px solid var(--line)', borderRadius: 10, background: '#fff', fontSize: 13, color: 'var(--ink-muted)' }}>
+          <span style={{ color: avanzamento ? 'var(--warning)' : undefined, fontWeight: avanzamento ? 600 : undefined }}>
+            {avanzamento || 'Dati: partire da zero (Svuota), dai dati del file, o da un backup («Ripristina da backup» dentro la pagina).'}
+          </span>
+          <span style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="ns-btn ns-btn--ghost ns-btn--sm" onClick={caricaDatiDelFile} disabled={lavoro}>
+              Carica i dati del file
+            </button>
+            <button type="button" className="ns-btn ns-btn--sm" onClick={svuota} disabled={lavoro}
+              style={{ background: 'var(--danger-soft)', color: 'var(--danger)', border: '1px solid #fecaca' }}>
+              Svuota archivio
             </button>
           </span>
         </div>

@@ -175,8 +175,12 @@ async function allineaAzienda(azId, prima, dopo, forza) {
 
 async function allineaCliente(soc, cid, prima, dopo) {
   if (!dopo) {
+    // archivio svuotato da un amministratore (crm_<società>_indice/svuotamento): si toglie solo il collegamento,
+    // senza segnare l'azienda come scollegata, così si ricollega quando i clienti vengono ricaricati
+    const sv = await col(soc, 'indice').doc('svuotamento').get();
+    const inSvuotamento = sv.exists && Number(sv.data().fino) > Date.now();
     const q = await db().collection('aziende').where(campoCid(soc), '==', cid).get();
-    for (const d of q.docs) await d.ref.update({ [campoCid(soc)]: CANC(), [campoScoll(soc)]: true });
+    for (const d of q.docs) await d.ref.update(inSvuotamento ? { [campoCid(soc)]: CANC() } : { [campoCid(soc)]: CANC(), [campoScoll(soc)]: true });
     return;
   }
   if (dopo.aziendaScollegata || dopo.natura === 'categoria') return;
