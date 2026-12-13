@@ -20,7 +20,9 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
     const [appuntamentoInModifica, setAppuntamentoInModifica] = useState(null);
     const [filtroStato, setFiltroStato] = useState('tutti');
     // l'amministratore entra direttamente nel suo Google Calendar; gli altri nella lista
-    const [vistaCorrente, setVistaCorrente] = useState(userRole === 'admin' ? 'google' : 'lista'); // 'google' | 'lista' | 'calendario'
+    // admin e operatori vedono i calendari Google ed entrano direttamente lì; i consulenti nella lista
+    const vedeGoogle = userRole === 'admin' || userRole === 'operatore';
+    const [vistaCorrente, setVistaCorrente] = useState(vedeGoogle ? 'google' : 'lista'); // 'google' | 'lista' | 'calendario'
     const [mostraModaleDrop, setMostraModaleDrop] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [dropCtx, setDropCtx] = useState(null);
@@ -764,12 +766,12 @@ function Agenda({ appuntamenti, aziende, consulenti = [], onSaveAppuntamento, on
                     </div>
 
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {userRole === 'admin' && (
+                        {vedeGoogle && (
                             <button onClick={() => setVistaCorrente('google')} style={{ padding: isMobile ? '9px 12px' : '10px 14px', borderRadius: 8, border: vistaCorrente === 'google' ? 'none' : '1.5px solid var(--line)', background: vistaCorrente === 'google' ? 'var(--navy-900)' : '#fff', color: vistaCorrente === 'google' ? '#fff' : 'var(--ink-muted)', cursor: 'pointer', fontSize: isMobile ? 13 : 14, fontWeight: 700 }}>
                                 <Icona nome="agenda" testo />Google
                             </button>
                         )}
-                        {isMobile && userRole === 'admin' && vistaCorrente === 'google' && (
+                        {isMobile && vedeGoogle && vistaCorrente === 'google' && (
                             <button onClick={() => setVistaCorrente('lista')} style={{ padding: '9px 12px', borderRadius: 8, border: '1.5px solid var(--line)', background: '#fff', color: 'var(--ink-muted)', cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
                                 <Icona nome="elenco" testo />Lista
                             </button>
